@@ -5,11 +5,17 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.sola.lights.transport.TransportMode
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class BulbConfig(val mac: String, val name: String, val ip: String = "")
+data class BulbConfig(
+    val mac: String,
+    val name: String,
+    val ip: String = "",
+    val mode: TransportMode = TransportMode.AUTO,
+)
 
 private val Context.dataStore by preferencesDataStore("bulbs")
 
@@ -33,7 +39,10 @@ class BulbRepository(private val context: Context) {
         context.dataStore.edit { prefs ->
             val array = JSONArray()
             change(prefs.read()).forEach {
-                array.put(JSONObject().put("mac", it.mac).put("name", it.name).put("ip", it.ip))
+                array.put(
+                    JSONObject().put("mac", it.mac).put("name", it.name).put("ip", it.ip)
+                        .put("mode", it.mode.name),
+                )
             }
             prefs[key] = array.toString()
         }
@@ -44,7 +53,13 @@ class BulbRepository(private val context: Context) {
         val array = JSONArray(json)
         return List(array.length()) { i ->
             val o = array.getJSONObject(i)
-            BulbConfig(o.getString("mac"), o.getString("name"), o.optString("ip"))
+            val mode = TransportMode.entries.find { it.name == o.optString("mode") }
+            BulbConfig(
+                o.getString("mac"),
+                o.getString("name"),
+                o.optString("ip"),
+                mode ?: TransportMode.AUTO,
+            )
         }
     }
 }

@@ -27,4 +27,8 @@ Cierra la app del celular antes de probar: conectado, el bombillo no se anuncia.
     python -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt
     .venv/bin/python scripts/probe_color.py
 
-`WifiBulbTransport` (TCP 5577) está sin probar y la UI aún no lo usa.
+## Wi-Fi (LAN)
+
+La app detecta sola la IP de los bombillos de tu red (UDP 48899). Modos: Auto (Wi-Fi y, si falla, BLE),
+Wi-Fi o BLE. Por TCP 5577 van los mismos payloads, sin la cabecera BLE. El bombillo
+puede enviar avisos `B0 B1 B2 B3 …` antes de la respuesta de estado.

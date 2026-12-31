@@ -60,7 +60,7 @@ class BleBulbTransport(
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 pending?.complete(true)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                log("$mac desconectado (status $status)")
+                log("[BLE] $mac desconectado (status $status)")
                 close(g)
             }
         }
@@ -101,7 +101,7 @@ class BleBulbTransport(
     }
 
     private fun onNotification(value: ByteArray) {
-        log("$mac RX ${value.toHex()}")
+        log("[BLE] $mac RX ${value.toHex()}")
         BulbState.parsePower(value)?.let { _power.tryEmit(it) }
         BulbState.parseNotification(value)?.let { states.trySend(it) }
     }
@@ -129,7 +129,7 @@ class BleBulbTransport(
                     _connectionState.value = ConnectionState.DISCONNECTED
                 }
             }
-            log("$mac ${if (ok) "conectado" else "no se pudo conectar"}")
+            log("[BLE] $mac ${if (ok) "conectado" else "no se pudo conectar"}")
             ok
         }
     }
@@ -193,7 +193,7 @@ class BleBulbTransport(
             if (g == null || c == null) throw IOException("$mac no está conectado")
             seq = (seq + 1) and 0xFF
             val frame = ZenggePacketBuilder.bleFrame(seq, payload)
-            log("$mac TX ${frame.toHex()}")
+            log("[BLE] $mac TX ${frame.toHex()}")
             if (!await { writeFrame(g, c, frame) }) throw IOException("Falló el envío a $mac")
         }
     }

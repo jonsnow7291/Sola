@@ -26,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,12 +37,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sola.lights.data.BulbConfig
 import com.sola.lights.transport.ConnectionState
+import com.sola.lights.transport.TransportMode
 
 @Composable
 fun MainScreen(viewModel: MainViewModel, onScan: () -> Unit) {
@@ -99,13 +102,19 @@ private fun BulbCard(bulb: BulbUi, viewModel: MainViewModel, onEdit: () -> Unit)
                 Column(Modifier.weight(1f)) {
                     Text(bulb.config.name, style = MaterialTheme.typography.titleMedium)
                     Text(mac, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Modo ${bulb.config.mode.label}" +
+                            bulb.config.ip.let { if (it.isBlank()) " · sin IP" else " · $it" },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 Switch(checked = bulb.isOn, onCheckedChange = { viewModel.setPower(mac, it) })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     when (bulb.connection) {
-                        ConnectionState.CONNECTED -> "Conectado"
+                        ConnectionState.CONNECTED ->
+                            "Conectado" + (bulb.link?.let { " por ${it.label}" } ?: "")
                         ConnectionState.CONNECTING -> "Conectando…"
                         ConnectionState.DISCONNECTED -> "Desconectado"
                     },
@@ -133,7 +142,32 @@ private fun LightControls(bulbs: List<BulbUi>, viewModel: MainViewModel) {
     var whiteLevel by rememberSaveable { mutableFloatStateOf(1f) }
     val selected = target?.takeIf { mac -> bulbs.any { it.config.mac == mac } }
 
-    val color = Color.hsv(hue, saturation, colorLevel)
+    // Al elegir un bombillo, los controles muestran lo que tiene puesto.
+    val light = bulbs.find { it.config.mac == selected }?.light
+    val connected = bulbs.find { it.config.mac == selected }?.connection
+    LaunchedEffect(selected, connected) { selected?.let(viewModel::refresh) }
+    LaunchedEffect(selected, light) {
+        val state = light ?: return@LaunchedEffect
+        val white = state.warmWhite + state.coldWhite
+        if (state.r + state.g + state.b > 0) {
+            val hsv = FloatArray(3)
+            android.graphics.Color.RGBToHSV(state.r, state.g, state.b, hsv)
+            hue = hsv[0]
+            saturation = hsv[1]
+            colorLevel = hsv[2].coerceAtLeast(0.01f)
+        } else if (white > 0) {
+            warmth = state.warmWhite / white.toFloat()
+            whiteLevel = (white / 255f).coerceIn(0.01f, 1f)
+        }
+    }
+    val isWhite = light != null && light.r + light.g + light.b == 0 &&
+        light.warmWhite + light.coldWhite > 0
+    // En modo blanco la barra muestra el tono del blanco, de frío a cálido.
+    val color = if (isWhite) {
+        lerp(Color(0xFFD6E4FF), Color(0xFFFFC277), warmth)
+    } else {
+        Color.hsv(hue, saturation, colorLevel)
+    }
     val sendColor = {
         val argb = Color.hsv(hue, saturation, colorLevel).toArgb()
         viewModel.setColor(selected, argb shr 16 and 0xFF, argb shr 8 and 0xFF, argb and 0xFF)
@@ -219,19 +253,25 @@ private fun EditDialog(
 ) {
     var name by remember { mutableStateOf(config.name) }
     var ip by remember { mutableStateOf(config.ip) }
+    var mode by remember { mutableStateOf(config.mode) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(config.mac) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true)
-                OutlinedTextField(ip, { ip = it }, label = { Text("IP local") }, singleLine = true)
+                OutlinedTextField(ip, { ip = it }, label = { Text("IP local (se detecta sola)") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TransportMode.entries.forEach {
+                        FilterChip(mode == it, { mode = it }, { Text(it.label) })
+                    }
+                }
                 TextButton(onClick = onRemove) { Text("Eliminar bombillo") }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                onSave(config.copy(name = name.ifBlank { config.name }.trim(), ip = ip.trim()))
+                onSave(config.copy(name = name.ifBlank { config.name }.trim(), ip = ip.trim(), mode = mode))
             }) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },

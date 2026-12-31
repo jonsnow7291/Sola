@@ -26,7 +26,11 @@ data class BulbState(
          * la respuesta a una consulta (81) o el aviso espontáneo (EA 81). null si no lo dice.
          */
         fun parsePower(data: ByteArray): Boolean? {
-            val payload = payloadOf(data) ?: return null
+            return powerOf(payloadOf(data) ?: return null)
+        }
+
+        /** Igual que [parsePower], sobre un payload sin cabecera. */
+        fun powerOf(payload: ByteArray): Boolean? {
             parse(payload)?.let { return it.isOn }
             if (payload.size < 7 || payload[0] != 0xEA.toByte() || payload[1] != 0x81.toByte()) {
                 return null
