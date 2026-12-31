@@ -33,9 +33,14 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -64,16 +69,45 @@ enum class HomeTab(val label: String, val icon: ImageVector) {
     MODES("Modos", Icons.Rounded.AutoAwesome),
 }
 
+/** Cápsula flotante y centrada: ocupa solo lo que necesitan las pestañas. */
 @Composable
 fun HomeBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        HomeTab.entries.forEach { tab ->
-            NavigationBarItem(
-                selected = tab == selected,
-                onClick = { onSelect(tab) },
-                icon = { Icon(tab.icon, contentDescription = null) },
-                label = { Text(tab.label) },
-            )
+    val haptics = rememberHaptics()
+    Box(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp, bottom = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 8.dp,
+        ) {
+            Row(Modifier.padding(6.dp).selectableGroup(), Arrangement.spacedBy(4.dp)) {
+                HomeTab.entries.forEach { tab ->
+                    val active = tab == selected
+                    val tint =
+                        if (active) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        Modifier.clip(CircleShape)
+                            .background(
+                                ambientColor(
+                                    if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                ),
+                            )
+                            .selectable(active, role = Role.Tab) {
+                                if (!active) haptics.click()
+                                onSelect(tab)
+                            }
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(tab.icon, contentDescription = null, tint = tint)
+                        Text(tab.label, style = MaterialTheme.typography.labelLarge, color = tint)
+                    }
+                }
+            }
         }
     }
 }
