@@ -8,6 +8,11 @@ import com.sola.lights.data.BulbRepository
 import com.sola.lights.data.LanDiscovery
 import com.sola.lights.protocol.BulbState
 import com.sola.lights.protocol.Tone
+import com.sola.lights.scenes.SleepTimer
+import com.sola.lights.scenes.WakePlan
+import com.sola.lights.scenes.WakeAlarm
+import com.sola.lights.scenes.LightScene
+import com.sola.lights.scenes.AndroidModes
 import com.sola.lights.transport.GroupState
 import com.sola.lights.quick.publishShortcuts
 import com.sola.lights.quick.LightActions
@@ -61,6 +66,11 @@ data class UiState(
     val loaded: Boolean = false,
     val bulbs: List<BulbUi> = emptyList(),
     val favorites: List<Tone> = emptyList(),
+    val scenes: Map<LightScene, Tone> = emptyMap(),
+    val sleepAt: Long = 0,
+    val wake: WakePlan? = null,
+    /** Android permite modos propios y todavía no se han creado. */
+    val offerModes: Boolean = false,
     val setup: SetupUi? = null,
     val scanning: Boolean = false,
     val found: List<FoundBulb> = emptyList(),
@@ -103,6 +113,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         publishShortcuts(app)
         viewModelScope.launch {
+            repository.scenes.collect { map -> _state.update { it.copy(scenes = map) } }
+        }
+        viewModelScope.launch {
+            repository.wake.collect { plan ->
+                _state.update { it.copy(wake = plan) }
+                WakeAlarm.schedule(getApplication(), plan)
+            }
+        }
+        viewModelScope.launch {
+            repository.sleepAt.collect { at -> _state.update { it.copy(sleepAt = at) } }
+        }
+        viewModelScope.launch {
             // Mientras la app está conectada, el widget y el botón rápido la siguen.
             state.map { s ->
                 val reachable = s.bulbs.count { it.connection == ConnectionState.CONNECTED }
@@ -123,6 +145,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // --- ciclo de vida: la app conecta sola y suelta el BLE al salir
 
     fun onForeground() {
+        refreshModes()
         if (keepAliveJob?.isActive == true) return
         keepAliveJob = viewModelScope.launch {
             state.first { it.loaded }
@@ -298,6 +321,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun revert(mac: String) {
         val (on, light) = confirmed[mac] ?: return
         updateBulb(mac) { it.copy(isOn = on, light = light) }
+    }
+
+    // --- escenas, temporizador y modos de Android
+
+    fun applyScene(scene: LightScene) =
+        setTone(null, _state.value.scenes[scene] ?: scene.default, final = true)
+
+    /** Guarda como [scene] la luz del primer bombillo encendido. */
+    fun redefineScene(scene: LightScene) {
+        val light = _state.value.bulbs.firstOrNull { it.isOn && it.light != null }?.light
+        val white = (light?.warmWhite ?: 0) + (light?.coldWhite ?: 0)
+        val tone = when {
+            light == null -> return notify("Enciende una luz primero")
+            light.r + light.g + light.b > 0 -> Tone.Rgb(light.r, light.g, light.b)
+            white > 0 -> Tone.White(light.warmWhite * 100 / white, (white * 100 / 255).coerceAtLeast(1))
+            else -> return
+        }
+        viewModelScope.launch { repository.saveScene(scene, tone) }
+    }
+
+    fun sleepIn(minutes: Int) {
+        viewModelScope.launch { SleepTimer.start(getApplication(), minutes) }
+    }
+
+    fun cancelSleep() {
+        viewModelScope.launch { SleepTimer.cancel(getApplication()) }
+    }
+
+    fun setWake(plan: WakePlan?) {
+        viewModelScope.launch { repository.saveWake(plan) }
+    }
+
+    fun refreshModes() {
+        AndroidModes.upgrade(getApplication())
+        val offer = AndroidModes.supported && !AndroidModes.created(getApplication())
+        _state.update { it.copy(offerModes = offer) }
     }
 
     fun addFavorite(tone: Tone) {

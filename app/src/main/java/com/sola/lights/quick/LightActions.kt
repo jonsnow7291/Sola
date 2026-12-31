@@ -5,6 +5,7 @@ import android.content.Context
 import android.service.quicksettings.TileService
 import androidx.glance.appwidget.updateAll
 import com.sola.lights.data.BulbRepository
+import com.sola.lights.protocol.Tone
 import com.sola.lights.transport.GroupState
 import com.sola.lights.transport.LightGroup
 import kotlinx.coroutines.flow.first
@@ -17,6 +18,7 @@ sealed interface Command {
     data object Off : Command
     /** Aplica la primera escena de favoritos. */
     data object Scene : Command
+    data class Apply(val tone: Tone) : Command
     data object Refresh : Command
 }
 
@@ -37,6 +39,7 @@ object LightActions {
             Command.Off -> group.setAll(false)
             Command.Scene -> repository.favorites.first().firstOrNull()
                 ?.let { group.apply(it) } ?: group.setAll(true)
+            is Command.Apply -> group.apply(command.tone)
             Command.Refresh -> group.read()
         }
         // Si nadie respondió se conserva cuántos estaban encendidos.

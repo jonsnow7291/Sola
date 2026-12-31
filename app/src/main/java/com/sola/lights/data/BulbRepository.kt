@@ -6,8 +6,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.sola.lights.protocol.Tone
+import com.sola.lights.scenes.LightScene
+import com.sola.lights.scenes.WakePlan
 import com.sola.lights.transport.GroupState
 import com.sola.lights.transport.TransportMode
+import java.time.LocalTime
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -70,6 +73,43 @@ class BulbRepository(private val context: Context) {
 
     suspend fun saveGroup(state: GroupState) {
         context.dataStore.edit { it[groupKey] = "${state.total},${state.reachable},${state.on}" }
+    }
+
+    /** El tono de cada escena: el guardado o el de fábrica. */
+    val scenes = context.dataStore.data.map { prefs ->
+        LightScene.entries.associateWith { scene ->
+            prefs[sceneKey(scene)]?.let(::decodeTone) ?: scene.default
+        }
+    }
+
+    suspend fun saveScene(scene: LightScene, tone: Tone) {
+        context.dataStore.edit { it[sceneKey(scene)] = encodeTone(tone) }
+    }
+
+    private fun sceneKey(scene: LightScene) = stringPreferencesKey("scene_${scene.name}")
+
+    private val sleepKey = stringPreferencesKey("sleep_at")
+
+    /** Cuándo se apagará todo (milisegundos), o 0 si no hay temporizador. */
+    val sleepAt = context.dataStore.data.map { it[sleepKey]?.toLongOrNull() ?: 0L }
+
+    suspend fun saveSleepAt(at: Long) {
+        context.dataStore.edit { it[sleepKey] = at.toString() }
+    }
+
+    private val wakeKey = stringPreferencesKey("wake")
+
+    /** El amanecer programado, o null si está apagado. */
+    val wake = context.dataStore.data.map { prefs ->
+        val parts = prefs[wakeKey]?.split(",")?.mapNotNull { it.toIntOrNull() }
+        if (parts?.size == 3) WakePlan(LocalTime.of(parts[0], parts[1]), parts[2] == 1) else null
+    }
+
+    suspend fun saveWake(plan: WakePlan?) {
+        context.dataStore.edit {
+            if (plan == null) it.remove(wakeKey)
+            else it[wakeKey] = "${plan.time.hour},${plan.time.minute},${if (plan.weekdaysOnly) 1 else 0}"
+        }
     }
 
     suspend fun add(mac: String) = update { list ->

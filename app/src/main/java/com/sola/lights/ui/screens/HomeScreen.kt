@@ -48,6 +48,7 @@ fun HomeScreen(
     onOpen: (String?) -> Unit,
     onPower: (String?, Boolean) -> Unit,
     onAdd: () -> Unit,
+    scenes: @Composable () -> Unit,
 ) {
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -72,6 +73,9 @@ fun HomeScreen(
         }
         if (state.loaded && state.bulbs.isEmpty()) {
             item { EmptyHome(onAdd) }
+        }
+        if (state.bulbs.isNotEmpty()) {
+            item { scenes() }
         }
         if (state.bulbs.size > 1) {
             item { AllLights(state.bulbs, onOpen, onPower) }

@@ -7,6 +7,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
+import com.sola.lights.scenes.AndroidModes
+import android.widget.Toast
+import android.provider.Settings
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -34,7 +38,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         setContent {
-            SolaTheme { SolaApp(viewModel, onAddRequested = ::askForBluetooth) }
+            SolaTheme { SolaApp(viewModel, onAddRequested = ::askForBluetooth, onModes = ::setUpModes) }
         }
         if (!hasPermissions()) permissionRequest.launch(permissions)
     }
@@ -51,6 +55,18 @@ class MainActivity : ComponentActivity() {
 
     private fun hasPermissions() =
         permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    /** Android exige el permiso de No molestar para que una app cree modos. */
+    private fun setUpModes() {
+        if (Build.VERSION.SDK_INT < 35) return
+        if (AndroidModes.hasAccess(this)) {
+            AndroidModes.create(this)
+            viewModel.refreshModes()
+        } else {
+            Toast.makeText(this, "Permite Sola, vuelve y toca otra vez", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }
+    }
 
     /** Para agregar un bombillo hacen falta permisos y el Bluetooth encendido. */
     private fun askForBluetooth() {

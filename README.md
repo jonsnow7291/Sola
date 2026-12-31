@@ -41,6 +41,12 @@ El widget **Sola** (2×1 a 4×1) muestra cuántas luces hay encendidas y las apa
 enciende. Al mantener presionado el icono: apagar todo, encender todo y la escena
 favorita (la primera de la lista de favoritos).
 
+## Escenas, temporizador y Modos
+
+En el inicio: Día, Lectura, Atardecer, Noche, Visita nocturna y Cine (mantén
+presionada una para reemplazarla), **Despertar** (sube la luz 30 minutos antes) y **Dormir** (mínimo cálido, o apagar en 15 o 30 minutos). En Android
+15 o superior Sola puede crear un Modo por escena; al activarlo cambia la luz.
+
 ## Sonda desde Linux
 
     python -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt
