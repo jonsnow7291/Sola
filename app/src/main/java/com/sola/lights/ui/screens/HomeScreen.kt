@@ -19,10 +19,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.sola.lights.data.Mode
 import com.sola.lights.transport.ConnectionState
 import com.sola.lights.ui.BulbUi
 import com.sola.lights.ui.UiState
@@ -48,8 +51,10 @@ fun HomeScreen(
     onOpen: (String?) -> Unit,
     onPower: (String?, Boolean) -> Unit,
     onAdd: () -> Unit,
-    footer: @Composable () -> Unit,
-    scenes: @Composable () -> Unit,
+    onConfig: () -> Unit,
+    onApplyMode: (Mode) -> Unit,
+    onEditMode: (String?) -> Unit,
+    night: @Composable () -> Unit,
 ) {
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -67,6 +72,9 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                IconButton(onClick = onConfig) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "Configuración")
+                }
                 FilledTonalIconButton(onClick = onAdd) {
                     Icon(Icons.Rounded.Add, contentDescription = "Agregar bombillo")
                 }
@@ -76,7 +84,7 @@ fun HomeScreen(
             item { EmptyHome(onAdd) }
         }
         if (state.bulbs.isNotEmpty()) {
-            item { scenes() }
+            item { night() }
         }
         if (state.bulbs.size > 1) {
             item { AllLights(state.bulbs, onOpen, onPower) }
@@ -84,7 +92,9 @@ fun HomeScreen(
         items(state.bulbs, key = { it.config.mac }) { bulb ->
             BulbCard(bulb, onOpen = { onOpen(bulb.config.mac) }) { onPower(bulb.config.mac, it) }
         }
-        item { footer() }
+        if (state.bulbs.isNotEmpty()) {
+            modeCards(state.modes, onApplyMode, onEditMode)
+        }
     }
 }
 

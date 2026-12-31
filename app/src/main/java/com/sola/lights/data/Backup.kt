@@ -11,22 +11,29 @@ data class Backup(
     val version: Int,
     val bulbs: List<BulbConfig>,
     val favorites: List<Tone> = emptyList(),
+    /** Solo en respaldos de la versión 1. */
     val scenes: Map<String, Tone> = emptyMap(),
+    val modes: List<Mode>? = null,
     val wake: WakeData? = null,
 ) {
-    fun applyTo(data: SolaData) =
-        data.copy(bulbs = bulbs, favorites = favorites, scenes = scenes, wake = wake)
+    fun applyTo(data: SolaData) = data.copy(
+        bulbs = bulbs,
+        favorites = favorites,
+        scenes = scenes,
+        modes = modes ?: DEFAULT_MODES,
+        wake = wake,
+    ).toSchema2()
 
     fun encode(): String = SolaJson.encodeToString(serializer(), this)
 
     companion object {
         private const val APP = "sola"
-        private const val VERSION = 1
+        private const val VERSION = 2
         private val MAC = Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")
         private val IP = Regex("((25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1?\\d?\\d)")
 
         fun of(data: SolaData) =
-            Backup(APP, VERSION, data.bulbs, data.favorites, data.scenes, data.wake)
+            Backup(APP, VERSION, data.bulbs, data.favorites, modes = data.modes, wake = data.wake)
 
         /** El archivo viene de fuera: se rechaza entero si algo no cuadra. */
         fun decode(text: String): Backup {
@@ -43,7 +50,12 @@ data class Backup(
             require(backup.bulbs.distinctBy { it.mac }.size == backup.bulbs.size) {
                 "El respaldo repite un bombillo"
             }
-            require((backup.favorites + backup.scenes.values).all(::valid)) {
+            val modes = backup.modes.orEmpty()
+            require(
+                modes.size <= Mode.MAX && modes.distinctBy { it.id }.size == modes.size &&
+                    modes.all { it.id.isNotBlank() && it.name.isNotBlank() && it.name.length <= Mode.MAX_NAME },
+            ) { "El respaldo tiene un modo no válido" }
+            require((backup.favorites + backup.scenes.values + modes.mapNotNull { it.tone }).all(::valid)) {
                 "El respaldo tiene un color no válido"
             }
             require(backup.wake?.let { it.hour in 0..23 && it.minute in 0..59 } != false) {

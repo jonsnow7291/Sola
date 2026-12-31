@@ -196,7 +196,7 @@ private const val COLD_KELVIN = 6500
 
 /** Cálido a la izquierda, frío a la derecha. Los grados Kelvin son orientativos. */
 @Composable
-private fun Temperature(warmth: Float, active: Boolean, onChange: (Float) -> Unit, onDone: () -> Unit) {
+internal fun Temperature(warmth: Float, active: Boolean, onChange: (Float) -> Unit, onDone: () -> Unit) {
     val coolness = 1f - warmth
     val kelvin = (WARM_KELVIN + coolness * (COLD_KELVIN - WARM_KELVIN)).toInt() / 100 * 100
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {

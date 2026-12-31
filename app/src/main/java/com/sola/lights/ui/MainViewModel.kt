@@ -1,6 +1,7 @@
 package com.sola.lights.ui
 
 import android.app.Application
+import android.os.Build
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sola.lights.data.BulbConfig
 import com.sola.lights.data.BulbRepository
+import com.sola.lights.data.Mode
 import com.sola.lights.data.LanDiscovery
 import com.sola.lights.protocol.BulbState
 import com.sola.lights.protocol.Tone
@@ -74,7 +76,7 @@ data class UiState(
     val loaded: Boolean = false,
     val bulbs: List<BulbUi> = emptyList(),
     val favorites: List<Tone> = emptyList(),
-    val scenes: Map<LightScene, Tone> = emptyMap(),
+    val modes: List<Mode> = emptyList(),
     val sleepAt: Long = 0,
     val wake: WakePlan? = null,
     /** Android permite modos propios y todavía no se han creado. */
@@ -124,7 +126,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         publishShortcuts(app)
         viewModelScope.launch {
-            repository.scenes.collect { map -> _state.update { it.copy(scenes = map) } }
+            repository.modes.collect { modes ->
+                _state.update { it.copy(modes = modes) }
+                refreshModes()
+            }
         }
         viewModelScope.launch {
             repository.wake.collect { plan ->
@@ -356,20 +361,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- escenas, temporizador y modos de Android
 
-    fun applyScene(scene: LightScene) =
-        setTone(null, _state.value.scenes[scene] ?: scene.default, final = true)
+    fun applyMode(mode: Mode) = setTone(null, mode.light(), final = true)
 
-    /** Guarda como [scene] la luz del primer bombillo encendido. */
-    fun redefineScene(scene: LightScene) {
-        val light = _state.value.bulbs.firstOrNull { it.isOn && it.light != null }?.light
-        val white = (light?.warmWhite ?: 0) + (light?.coldWhite ?: 0)
-        val tone = when {
-            light == null -> return notify("Enciende una luz primero")
-            light.r + light.g + light.b > 0 -> Tone.Rgb(light.r, light.g, light.b)
-            white > 0 -> Tone.White(light.warmWhite * 100 / white, (white * 100 / 255).coerceAtLeast(1))
-            else -> return
-        }
-        viewModelScope.launch { repository.saveScene(scene, tone) }
+    fun dimForNight() {
+        val night = _state.value.modes.find { it.id == LightScene.NIGHT.name }
+        setTone(null, night?.light() ?: LightScene.NIGHT.default, final = true)
+    }
+
+    fun saveMode(mode: Mode) {
+        viewModelScope.launch { repository.saveMode(mode) }
+    }
+
+    fun removeMode(id: String) {
+        viewModelScope.launch { repository.removeMode(id) }
+    }
+
+    fun restoreModes() {
+        viewModelScope.launch { repository.restoreModes() }
     }
 
     fun sleepIn(minutes: Int) {
@@ -384,10 +392,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repository.saveWake(plan) }
     }
 
+    /** Mantiene los Modos de Android al día, si el usuario ya los creó. */
     fun refreshModes() {
-        AndroidModes.upgrade(getApplication())
-        val offer = AndroidModes.supported && !AndroidModes.created(getApplication())
-        _state.update { it.copy(offerModes = offer) }
+        val app = getApplication<Application>()
+        val created = AndroidModes.created(app)
+        val modes = _state.value.modes
+        if (created && modes.isNotEmpty() && Build.VERSION.SDK_INT >= 35) {
+            AndroidModes.sync(app, modes)
+        }
+        _state.update { it.copy(offerModes = AndroidModes.supported && !created) }
     }
 
     fun addFavorite(tone: Tone) {

@@ -10,8 +10,8 @@ import android.net.Uri
 import android.os.Build
 import androidx.annotation.RequiresApi
 import com.sola.lights.MainActivity
-import com.sola.lights.R
 import com.sola.lights.data.BulbRepository
+import com.sola.lights.data.Mode
 import com.sola.lights.quick.Command
 import com.sola.lights.quick.LightActions
 import kotlinx.coroutines.CoroutineScope
@@ -30,51 +30,54 @@ object AndroidModes {
 
     private fun manager(context: Context) = context.getSystemService(NotificationManager::class.java)
 
-    private fun conditionOf(scene: LightScene) =
-        Uri.parse("condition://com.sola.lights/scene/${scene.name}")
+    // Los ids de fábrica son los nombres de LightScene: los modos ya creados siguen valiendo.
+    private fun conditionOf(id: String) = Uri.parse("$PREFIX$id")
+
+    private const val PREFIX = "condition://com.sola.lights/scene/"
 
     fun hasAccess(context: Context) = manager(context).isNotificationPolicyAccessGranted
 
-    /** La escena del modo [id], o null si no es uno de los nuestros. */
-    fun sceneOf(context: Context, id: String): LightScene? {
-        val condition = manager(context).automaticZenRules[id]?.conditionId ?: return null
-        return LightScene.entries.find { conditionOf(it) == condition }
-    }
+    /** El id del modo de Sola detrás de la regla [ruleId], o null si no es nuestra. */
+    fun modeIdOf(context: Context, ruleId: String): String? =
+        manager(context).automaticZenRules[ruleId]?.conditionId?.toString()
+            ?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)
 
     fun created(context: Context): Boolean =
         supported && hasAccess(context) && manager(context).automaticZenRules.isNotEmpty()
 
-    /** Una sola vez tras actualizar: agrega las escenas nuevas y renombra las antiguas. */
-    fun upgrade(context: Context) {
-        val preferences = context.getSharedPreferences("modes", Context.MODE_PRIVATE)
-        if (Build.VERSION.SDK_INT < 35 || !created(context)) return
-        if (preferences.getInt("version", 1) >= VERSION) return
-        create(context)
-        manager(context).automaticZenRules.forEach { (id, rule) ->
-            val scene = LightScene.entries.find { conditionOf(it) == rule.conditionId } ?: return@forEach
-            rule.name = "Luz: ${scene.label}"
-            manager(context).updateAutomaticZenRule(id, rule)
-        }
-        preferences.edit().putInt("version", VERSION).apply()
-    }
-
-    private const val VERSION = 2
-
+    /** Deja un Modo de Android por cada modo de Sola: crea, renombra y borra. */
     @RequiresApi(35)
-    fun create(context: Context) {
-        val existing = manager(context).automaticZenRules.values.map { it.conditionId }
-        LightScene.entries.filter { conditionOf(it) !in existing }.forEach { scene ->
-            val rule = AutomaticZenRule.Builder("Luz: ${scene.label}", conditionOf(scene))
+    fun sync(context: Context, modes: List<Mode>) {
+        val manager = manager(context)
+        val wanted = modes.associateBy { conditionOf(it.id) }
+        val present = mutableSetOf<Uri>()
+        manager.automaticZenRules.forEach { (ruleId, rule) ->
+            val mode = wanted[rule.conditionId]
+            if (mode == null) {
+                manager.removeAutomaticZenRule(ruleId)
+            } else {
+                present += rule.conditionId
+                val icon = ModeIcons.drawable(mode.icon)
+                if (rule.name != nameOf(mode) || rule.iconResId != icon) {
+                    val updated = AutomaticZenRule.Builder(rule).setName(nameOf(mode)).setIconResId(icon)
+                    manager.updateAutomaticZenRule(ruleId, updated.build())
+                }
+            }
+        }
+        wanted.filterKeys { it !in present }.forEach { (condition, mode) ->
+            val rule = AutomaticZenRule.Builder(nameOf(mode), condition)
                 .setConfigurationActivity(ComponentName(context, MainActivity::class.java))
                 .setType(AutomaticZenRule.TYPE_OTHER)
                 .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
                 .setManualInvocationAllowed(true)
-                .setIconResId(R.drawable.ic_tile)
-                .setTriggerDescription("Pone la escena ${scene.label} en Sola")
+                .setIconResId(ModeIcons.drawable(mode.icon))
+                .setTriggerDescription("Pone la luz ${mode.name} en Sola")
                 .build()
-            manager(context).addAutomaticZenRule(rule)
+            manager.addAutomaticZenRule(rule)
         }
     }
+
+    private fun nameOf(mode: Mode) = "Luz: ${mode.name}"
 }
 
 /** Android avisa cuando el usuario activa uno de nuestros modos. */
@@ -85,12 +88,12 @@ class ModeReceiver : BroadcastReceiver() {
         val status = intent.getIntExtra(NotificationManager.EXTRA_AUTOMATIC_ZEN_RULE_STATUS, -1)
         if (status != NotificationManager.AUTOMATIC_RULE_STATUS_ACTIVATED) return
         val id = intent.getStringExtra(NotificationManager.EXTRA_AUTOMATIC_ZEN_RULE_ID) ?: return
-        val scene = AndroidModes.sceneOf(context, id) ?: return
+        val modeId = AndroidModes.modeIdOf(context, id) ?: return
         val pending = goAsync()
         scope.launch {
             try {
-                val tone = BulbRepository(context).scenes.first().getValue(scene)
-                LightActions.run(context, Command.Apply(tone))
+                val mode = BulbRepository(context).modes.first().find { it.id == modeId }
+                if (mode != null) LightActions.run(context, Command.Apply(mode.light()))
             } finally {
                 pending.finish()
             }

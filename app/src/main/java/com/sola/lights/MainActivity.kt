@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
     private fun setUpModes() {
         if (Build.VERSION.SDK_INT < 35) return
         if (AndroidModes.hasAccess(this)) {
-            AndroidModes.create(this)
+            AndroidModes.sync(this, viewModel.state.value.modes)
             viewModel.refreshModes()
         } else {
             Toast.makeText(this, "Permite Sola, vuelve y toca otra vez", Toast.LENGTH_LONG).show()

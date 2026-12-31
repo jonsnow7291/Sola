@@ -31,16 +31,24 @@ data class SolaData(
     val schema: Int = 0,
     val bulbs: List<BulbConfig> = listOf(BulbConfig("08:65:F0:25:56:13", "Bombillo 1")),
     val favorites: List<Tone> = DEFAULT_FAVORITES,
-    /** Solo las escenas que el usuario reemplazó, por nombre. */
+    /** Formato 1: escenas reemplazadas por nombre. Ahora van dentro de [modes]. */
     val scenes: Map<String, Tone> = emptyMap(),
+    val modes: List<Mode> = DEFAULT_MODES,
     val wake: WakeData? = null,
     val sleepAt: Long = 0,
     val group: GroupState? = null,
 ) {
     companion object {
-        const val SCHEMA = 1
+        const val SCHEMA = 2
     }
 }
+
+/** Pasa las escenas del formato 1 a los modos. */
+fun SolaData.toSchema2(): SolaData = copy(
+    schema = 2,
+    scenes = emptyMap(),
+    modes = modes.map { mode -> scenes[mode.id]?.let { mode.copy(tone = it) } ?: mode },
+)
 
 val DEFAULT_FAVORITES: List<Tone> = listOf(
     Tone.White(100, 100),
@@ -61,7 +69,7 @@ val SolaJson = Json {
 
 /** Convierte las claves del antiguo DataStore Preferences. */
 fun fromLegacy(values: Map<String, String>): SolaData {
-    val defaults = SolaData(schema = SolaData.SCHEMA)
+    val defaults = SolaData(schema = 1)
     fun numbers(key: String) = values[key]?.split(",")?.mapNotNull { it.toIntOrNull() }
     val bulbs = values["bulbs"]?.let { json ->
         val array = JSONArray(json)

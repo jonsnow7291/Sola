@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -36,44 +35,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.sola.lights.scenes.LightScene
 import com.sola.lights.ui.UiState
-import com.sola.lights.ui.theme.uiColor
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** Escenas y apagado nocturno, para todo el grupo. */
+/** Despertar y apagado nocturno, para todo el grupo. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SceneRow(
+fun NightRow(
     state: UiState,
-    onScene: (LightScene) -> Unit,
-    onRedefine: (LightScene) -> Unit,
     onDimNow: () -> Unit,
     onSleep: (Int) -> Unit,
     onCancelSleep: () -> Unit,
     onWake: (WakePlan?) -> Unit,
-    onModes: () -> Unit,
 ) {
     val haptics = rememberHaptics()
-    var redefining by remember { mutableStateOf<LightScene?>(null) }
     var night by remember { mutableStateOf(false) }
     var waking by remember { mutableStateOf(false) }
 
     if (waking) WakeDialog(state.wake, onSave = onWake, onDismiss = { waking = false })
 
-    redefining?.let { scene ->
-        AlertDialog(
-            onDismissRequest = { redefining = null },
-            title = { Text("Escena ${scene.label}") },
-            text = { Text("¿Reemplazarla por la luz que tienes puesta ahora?") },
-            confirmButton = {
-                TextButton(onClick = { onRedefine(scene); redefining = null }) { Text("Reemplazar") }
-            },
-            dismissButton = { TextButton(onClick = { redefining = null }) { Text("Cancelar") } },
-        )
-    }
     if (night) {
         fun choose(action: () -> Unit) {
             haptics.click()
@@ -102,16 +84,6 @@ fun SceneRow(
             Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            LightScene.entries.forEach { scene ->
-                val tone = state.scenes[scene] ?: scene.default
-                Chip(
-                    scene.label,
-                    onClick = { haptics.click(); onScene(scene) },
-                    onLongClick = { redefining = scene },
-                ) {
-                    Box(Modifier.size(14.dp).clip(CircleShape).background(tone.uiColor()))
-                }
-            }
             Chip(
                 state.wake?.let { "Despertar ${it.time.format(CLOCK)}" } ?: "Despertar",
                 onClick = { waking = true },
@@ -126,9 +98,6 @@ fun SceneRow(
             val time = Instant.ofEpochMilli(state.sleepAt).atZone(ZoneId.systemDefault())
                 .format(CLOCK)
             Text("Se apaga a las $time", style = MaterialTheme.typography.labelMedium)
-        }
-        if (state.offerModes) {
-            TextButton(onClick = onModes) { Text("Usar estas escenas en los Modos de Android") }
         }
     }
 }

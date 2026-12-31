@@ -36,7 +36,7 @@ private class LegacyMigration(private val context: Context) : DataMigration<Sola
 
     override suspend fun migrate(currentData: SolaData): SolaData {
         val file = context.preferencesDataStoreFile("bulbs")
-        if (!file.exists()) return currentData.copy(schema = SolaData.SCHEMA)
+        if (!file.exists()) return currentData.copy(schema = 1)
         val job = Job()
         try {
             val old = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file }
@@ -50,8 +50,16 @@ private class LegacyMigration(private val context: Context) : DataMigration<Sola
     override suspend fun cleanUp() = Unit
 }
 
+private object ModesMigration : DataMigration<SolaData> {
+    override suspend fun shouldMigrate(currentData: SolaData) = currentData.schema < SolaData.SCHEMA
+
+    override suspend fun migrate(currentData: SolaData) = currentData.toSchema2()
+
+    override suspend fun cleanUp() = Unit
+}
+
 val Context.solaStore by dataStore(
     fileName = "sola.json",
     serializer = SolaSerializer,
-    produceMigrations = { listOf(LegacyMigration(it)) },
+    produceMigrations = { listOf(LegacyMigration(it), ModesMigration) },
 )

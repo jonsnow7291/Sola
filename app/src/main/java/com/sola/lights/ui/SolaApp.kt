@@ -15,12 +15,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.sola.lights.scenes.LightScene
 import com.sola.lights.ui.screens.AddBulbScreen
 import com.sola.lights.ui.screens.ControlScreen
-import com.sola.lights.ui.screens.BackupMenu
+import com.sola.lights.ui.screens.ConfigScreen
 import com.sola.lights.ui.screens.HomeScreen
-import com.sola.lights.ui.screens.SceneRow
+import com.sola.lights.ui.screens.ModeEditor
+import com.sola.lights.ui.screens.NightRow
 import com.sola.lights.ui.screens.SettingsScreen
 
 private const val HOME = "home"
@@ -74,6 +74,27 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
                     onWifi = { go("wifi/$arg") },
                     onDeleted = { stack = HOME },
                 )
+                "config" -> ConfigScreen(
+                    state.offerModes,
+                    onRestoreModes = viewModel::restoreModes,
+                    onBack = ::back,
+                    onModes = onModes,
+                    onExport = viewModel::exportBackup,
+                    onImport = viewModel::importBackup,
+                )
+                "mode" -> {
+                    val mode = state.modes.find { it.id == arg }
+                    // Sin id es un modo nuevo. Uno que aún no se ha leído no se muestra.
+                    if (mode != null || arg == null) {
+                        ModeEditor(
+                            mode,
+                            onBack = ::back,
+                            onTry = { viewModel.setTone(null, it, true) },
+                            onSave = { viewModel.saveMode(it); back() },
+                            onDelete = { viewModel.removeMode(it); back() },
+                        )
+                    }
+                }
                 "add", "wifi" -> AddBulbScreen(state, viewModel, wifiFor = arg, onClose = ::back)
                 else -> HomeScreen(
                     state,
@@ -83,17 +104,16 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
                         onAddRequested()
                         go("add")
                     },
-                    footer = { BackupMenu(viewModel::exportBackup, viewModel::importBackup) },
+                    onConfig = { go("config") },
+                    onApplyMode = viewModel::applyMode,
+                    onEditMode = { go(if (it == null) "mode" else "mode/$it") },
                 ) {
-                    SceneRow(
+                    NightRow(
                         state,
-                        onScene = viewModel::applyScene,
-                        onRedefine = viewModel::redefineScene,
-                        onDimNow = { viewModel.applyScene(LightScene.NIGHT) },
+                        onDimNow = viewModel::dimForNight,
                         onSleep = viewModel::sleepIn,
                         onCancelSleep = viewModel::cancelSleep,
                         onWake = viewModel::setWake,
-                        onModes = onModes,
                     )
                 }
             }

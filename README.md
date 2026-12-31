@@ -43,13 +43,18 @@ favorita (la primera de la lista de favoritos).
 
 ## Escenas, temporizador y Modos
 
-En el inicio: Día, Lectura, Atardecer, Noche, Visita nocturna y Cine (mantén
-presionada una para reemplazarla), **Despertar** (sube la luz 30 minutos antes) y **Dormir** (mínimo cálido, o apagar en 15 o 30 minutos). En Android
-15 o superior Sola puede crear un Modo por escena; al activarlo cambia la luz.
+De fábrica: Día, Lectura, Atardecer, Noche, Visita nocturna y Cine. En el inicio:
+**Despertar** (sube la luz 30 minutos antes) y **Dormir** (mínimo cálido, o apagar en 15 o 30 minutos). En Android
+15 o superior Sola puede crear un Modo por escena (en Configuración); al activarlo cambia la luz.
+
+Los modos son tarjetas debajo de los bombillos: toca para aplicar, ⋮ para editar y
+**Nuevo modo** para crear. Cada uno tiene nombre, icono y luz; su Modo de Android se
+crea, renombra y borra con él. Los iconos están en `design/icons` y se generan con
+`tools/mode_icons.py`.
 
 ## Copia de seguridad
 
-Al final del inicio, **Copia de seguridad** exporta o importa un JSON con bombillos,
+En **Configuración** (el engranaje del inicio), la copia de seguridad exporta o importa un JSON con bombillos,
 escenas, favoritos y Despertar. No incluye la clave del Wi-Fi. Los Modos de Android
 se crean de nuevo en cada teléfono.
 

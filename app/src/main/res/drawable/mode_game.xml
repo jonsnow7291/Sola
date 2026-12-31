@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M7 6.500h10a5.500 5.500 0 0 1 5.400 6.600l-.8 4a2.600 2.6 0 0 1-4.400 1.300L14.800 16H9.2l-2.4 2.4a2.600 2.600 0 0 1-4.4-1.300l-.8-4A5.500 5.500 0 0 1 7 6.500z M7 8.500v2H5v2h2v2h2v-2h2v-2H9v-2z M16 8.700a1.300 1.3 0 1 1 0 2.600a1.300 1.3 0 1 1 0-2.6z M18.500 11.700a1.3 1.3 0 1 1 0 2.600a1.300 1.3 0 1 1 0-2.6z" />
+</vector>

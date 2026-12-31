@@ -2,7 +2,6 @@ package com.sola.lights.data
 
 import android.content.Context
 import com.sola.lights.protocol.Tone
-import com.sola.lights.scenes.LightScene
 import com.sola.lights.scenes.WakePlan
 import com.sola.lights.transport.GroupState
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -28,13 +27,26 @@ class BulbRepository(private val context: Context) {
 
     suspend fun saveGroup(state: GroupState) = edit { it.copy(group = state) }
 
-    /** El tono de cada escena: el guardado o el de fábrica. */
-    val scenes = watch { data ->
-        LightScene.entries.associateWith { data.scenes[it.name] ?: it.default }
+    val modes = watch { it.modes }
+
+    /** Crea el modo o reemplaza el que tenga el mismo id. */
+    suspend fun saveMode(mode: Mode) = edit { data ->
+        val exists = data.modes.any { it.id == mode.id }
+        data.copy(
+            modes = if (exists) data.modes.map { if (it.id == mode.id) mode else it }
+            else (data.modes + mode).take(Mode.MAX),
+        )
     }
 
-    suspend fun saveScene(scene: LightScene, tone: Tone) =
-        edit { it.copy(scenes = it.scenes + (scene.name to tone)) }
+    suspend fun removeMode(id: String) = edit { data ->
+        data.copy(modes = data.modes.filterNot { it.id == id })
+    }
+
+    /** Devuelve los modos de fábrica que se hayan borrado. */
+    suspend fun restoreModes() = edit { data ->
+        val ids = data.modes.map { it.id }.toSet()
+        data.copy(modes = (data.modes + DEFAULT_MODES.filterNot { it.id in ids }).take(Mode.MAX))
+    }
 
     /** Cuándo se apagará todo (milisegundos), o 0 si no hay temporizador. */
     val sleepAt = watch { it.sleepAt }
