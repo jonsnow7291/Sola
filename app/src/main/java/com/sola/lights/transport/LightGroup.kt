@@ -7,8 +7,10 @@ import java.io.IOException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.Serializable
 
 /** [reachable] de [total] respondieron; [on] de ellos quedaron encendidos. */
+@Serializable
 data class GroupState(val total: Int, val reachable: Int, val on: Int)
 
 /** Maneja todos los bombillos sin la interfaz: conecta, actúa y suelta. */

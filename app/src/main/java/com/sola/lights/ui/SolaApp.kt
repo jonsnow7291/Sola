@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sola.lights.scenes.LightScene
 import com.sola.lights.ui.screens.AddBulbScreen
 import com.sola.lights.ui.screens.ControlScreen
+import com.sola.lights.ui.screens.BackupMenu
 import com.sola.lights.ui.screens.HomeScreen
 import com.sola.lights.ui.screens.SceneRow
 import com.sola.lights.ui.screens.SettingsScreen
@@ -82,6 +83,7 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
                         onAddRequested()
                         go("add")
                     },
+                    footer = { BackupMenu(viewModel::exportBackup, viewModel::importBackup) },
                 ) {
                     SceneRow(
                         state,

@@ -1,0 +1,96 @@
+package com.sola.lights.data
+
+import com.sola.lights.protocol.Tone
+import com.sola.lights.scenes.WakePlan
+import com.sola.lights.transport.GroupState
+import com.sola.lights.transport.TransportMode
+import java.time.LocalTime
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.json.JSONArray
+
+@Serializable
+data class BulbConfig(
+    val mac: String,
+    val name: String,
+    val ip: String = "",
+    val mode: TransportMode = TransportMode.AUTO,
+)
+
+@Serializable
+data class WakeData(val hour: Int, val minute: Int, val weekdaysOnly: Boolean) {
+    fun toPlan() = WakePlan(LocalTime.of(hour, minute), weekdaysOnly)
+}
+
+fun WakePlan.toData() = WakeData(time.hour, time.minute, weekdaysOnly)
+
+/** Todo lo que guarda la app. Los campos nuevos deben llevar valor por defecto. */
+@Serializable
+data class SolaData(
+    /** 0 = sin inicializar: toca traer los datos del formato anterior. */
+    val schema: Int = 0,
+    val bulbs: List<BulbConfig> = listOf(BulbConfig("08:65:F0:25:56:13", "Bombillo 1")),
+    val favorites: List<Tone> = DEFAULT_FAVORITES,
+    /** Solo las escenas que el usuario reemplazó, por nombre. */
+    val scenes: Map<String, Tone> = emptyMap(),
+    val wake: WakeData? = null,
+    val sleepAt: Long = 0,
+    val group: GroupState? = null,
+) {
+    companion object {
+        const val SCHEMA = 1
+    }
+}
+
+val DEFAULT_FAVORITES: List<Tone> = listOf(
+    Tone.White(100, 100),
+    Tone.White(0, 100),
+    Tone.Rgb(255, 120, 40),
+    Tone.Rgb(255, 40, 90),
+    Tone.Rgb(120, 60, 255),
+    Tone.Rgb(0, 190, 255),
+)
+
+/** Tolera campos de versiones más nuevas y valores que ya no existen. */
+val SolaJson = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+    encodeDefaults = true
+    prettyPrint = true
+}
+
+/** Convierte las claves del antiguo DataStore Preferences. */
+fun fromLegacy(values: Map<String, String>): SolaData {
+    val defaults = SolaData(schema = SolaData.SCHEMA)
+    fun numbers(key: String) = values[key]?.split(",")?.mapNotNull { it.toIntOrNull() }
+    val bulbs = values["bulbs"]?.let { json ->
+        val array = JSONArray(json)
+        List(array.length()) { i ->
+            val o = array.getJSONObject(i)
+            val mode = TransportMode.entries.find { it.name == o.optString("mode") }
+            BulbConfig(o.getString("mac"), o.getString("name"), o.optString("ip"), mode ?: TransportMode.AUTO)
+        }
+    }
+    val wake = numbers("wake")?.takeIf { it.size == 3 }
+    val group = numbers("group")?.takeIf { it.size == 3 }
+    return defaults.copy(
+        bulbs = bulbs ?: defaults.bulbs,
+        favorites = values["favorites"]?.split(";")?.mapNotNull(::legacyTone) ?: defaults.favorites,
+        scenes = values.filterKeys { it.startsWith("scene_") }
+            .mapNotNull { (key, text) -> legacyTone(text)?.let { key.removePrefix("scene_") to it } }
+            .toMap(),
+        wake = wake?.let { WakeData(it[0], it[1], it[2] == 1) },
+        sleepAt = values["sleep_at"]?.toLongOrNull() ?: 0,
+        group = group?.let { GroupState(it[0], it[1], it[2]) },
+    )
+}
+
+private fun legacyTone(text: String): Tone? {
+    val parts = text.split(",")
+    val n = parts.drop(1).map { it.toIntOrNull() ?: return null }
+    return when {
+        parts[0] == "c" && n.size == 3 -> Tone.Rgb(n[0], n[1], n[2])
+        parts[0] == "w" && n.size == 2 -> Tone.White(n[0], n[1])
+        else -> null
+    }
+}

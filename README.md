@@ -47,6 +47,12 @@ En el inicio: Día, Lectura, Atardecer, Noche, Visita nocturna y Cine (mantén
 presionada una para reemplazarla), **Despertar** (sube la luz 30 minutos antes) y **Dormir** (mínimo cálido, o apagar en 15 o 30 minutos). En Android
 15 o superior Sola puede crear un Modo por escena; al activarlo cambia la luz.
 
+## Copia de seguridad
+
+Al final del inicio, **Copia de seguridad** exporta o importa un JSON con bombillos,
+escenas, favoritos y Despertar. No incluye la clave del Wi-Fi. Los Modos de Android
+se crean de nuevo en cada teléfono.
+
 ## Sonda desde Linux
 
     python -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt

@@ -1,6 +1,9 @@
 package com.sola.lights.ui
 
 import android.app.Application
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -108,6 +111,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             repository.bulbs.collect { configs ->
+                // Al importar un respaldo pueden desaparecer bombillos.
+                (applied.keys - configs.map { it.mac }.toSet()).forEach(::release)
                 configs.forEach(::watch)
                 _state.update { s ->
                     s.copy(loaded = true, bulbs = configs.map { config ->
@@ -454,6 +459,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repository.remove(mac) }
     }
 
+    // --- copia de seguridad
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val text = repository.exportBackup()
+                withContext(Dispatchers.IO) {
+                    val stream = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
+                        ?: throw IOException("No se pudo abrir el archivo")
+                    stream.use { it.write(text.encodeToByteArray()) }
+                }
+                notify("Copia guardada")
+            } catch (e: IOException) {
+                notify("No se pudo guardar la copia")
+            } catch (e: SecurityException) {
+                notify("No se pudo guardar la copia")
+            }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    val stream = getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?: throw IOException("No se pudo abrir el archivo")
+                    stream.use { String(it.readNBytes(MAX_BACKUP + 1)) }
+                }
+                require(text.length <= MAX_BACKUP) { "El archivo es demasiado grande" }
+                repository.importBackup(text)
+                notify("Configuración restaurada")
+                discover(force = true)
+            } catch (e: IllegalArgumentException) {
+                notify(e.message ?: "No es un respaldo de Sola")
+            } catch (e: IOException) {
+                notify("No se pudo leer el archivo")
+            } catch (e: SecurityException) {
+                notify("No se pudo leer el archivo")
+            }
+        }
+    }
+
     // --- Wi-Fi del bombillo
 
     fun openSetup(mac: String) {
@@ -559,6 +606,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val DISCOVERY_EVERY_MS = 60_000L
         const val PREVIEW_GAP_MS = 80L
         const val SCAN_MS = 15_000L
+        const val MAX_BACKUP = 200_000
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
     }
 }

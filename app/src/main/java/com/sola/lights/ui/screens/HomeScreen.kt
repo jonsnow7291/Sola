@@ -48,6 +48,7 @@ fun HomeScreen(
     onOpen: (String?) -> Unit,
     onPower: (String?, Boolean) -> Unit,
     onAdd: () -> Unit,
+    footer: @Composable () -> Unit,
     scenes: @Composable () -> Unit,
 ) {
     LazyColumn(
@@ -83,6 +84,7 @@ fun HomeScreen(
         items(state.bulbs, key = { it.config.mac }) { bulb ->
             BulbCard(bulb, onOpen = { onOpen(bulb.config.mac) }) { onPower(bulb.config.mac, it) }
         }
+        item { footer() }
     }
 }
 
