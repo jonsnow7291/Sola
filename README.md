@@ -53,6 +53,12 @@ Al final del inicio, **Copia de seguridad** exporta o importa un JSON con bombil
 escenas, favoritos y Despertar. No incluye la clave del Wi-Fi. Los Modos de Android
 se crean de nuevo en cada teléfono.
 
+## Otra marca
+
+El protocolo vive en `protocol/` (Kotlin puro). `BulbCodec` es la interfaz y
+`ZenggePacketCodec` la de LEDnetWF; otra marca necesita su codec y, si cambian los
+servicios BLE o la red, su `BulbTransport`. La vinculación Wi-Fi es solo de Zengge.
+
 ## Sonda desde Linux
 
     python -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt

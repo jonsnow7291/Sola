@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.sola.lights.protocol.BulbState
 import com.sola.lights.protocol.Tone
+import com.sola.lights.protocol.ZenggePacketCodec
 
 val Amber = Color(0xFFFFB84D)
 val WarmWhite = Color(0xFFFFC277)
@@ -43,4 +44,4 @@ fun BulbState?.uiColor(): Color {
     return androidx.compose.ui.graphics.lerp(ColdWhite, WarmWhite, warmWhite / white.toFloat())
 }
 
-fun Tone.uiColor(): Color = toState().uiColor()
+fun Tone.uiColor(): Color = ZenggePacketCodec.stateOf(this).uiColor()

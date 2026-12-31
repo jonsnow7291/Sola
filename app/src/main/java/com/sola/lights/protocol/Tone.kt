@@ -14,17 +14,4 @@ sealed interface Tone {
     @Serializable
     @SerialName("white")
     data class White(val warmth: Int, val brightness: Int) : Tone
-
-    fun payload(): ByteArray = when (this) {
-        is Rgb -> ZenggePacketBuilder.color(r, g, b)
-        is White -> ZenggePacketBuilder.white(warmth, brightness)
-    }
-
-    /** El estado que tendrá el bombillo al aplicarlo. */
-    fun toState(): BulbState = when (this) {
-        is Rgb -> BulbState(true, r, g, b, 0, 0)
-        is White -> payload().let {
-            BulbState(true, 0, 0, 0, it[4].toInt() and 0xFF, it[5].toInt() and 0xFF)
-        }
-    }
 }

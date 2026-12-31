@@ -3,6 +3,7 @@ package com.sola.lights
 import com.sola.lights.data.LanDiscovery
 import com.sola.lights.protocol.BulbState
 import com.sola.lights.protocol.LanStreamParser
+import com.sola.lights.protocol.Tone
 import com.sola.lights.transport.BulbTransport
 import com.sola.lights.transport.ConnectionState
 import com.sola.lights.transport.Link
@@ -51,7 +52,7 @@ private class Fake(var reachable: Boolean = true, var failSend: Boolean = false)
     override suspend fun setColor(r: Int, g: Int, b: Int) = send()
     override suspend fun setWhite(warmth: Int, brightness: Int) = send()
     override suspend fun queryState(): BulbState? = null
-    override suspend fun preview(payload: ByteArray) = send()
+    override suspend fun preview(tone: Tone) = send()
     override fun disconnect() {
         connectionState.value = ConnectionState.DISCONNECTED
     }

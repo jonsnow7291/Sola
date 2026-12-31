@@ -1,6 +1,7 @@
 package com.sola.lights.transport
 
 import com.sola.lights.protocol.BulbState
+import com.sola.lights.protocol.Tone
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -21,6 +22,6 @@ interface BulbTransport {
     suspend fun queryState(): BulbState?
 
     /** Envío rápido y sin confirmación, para mientras se arrastra un control. */
-    suspend fun preview(payload: ByteArray)
+    suspend fun preview(tone: Tone)
     fun disconnect()
 }

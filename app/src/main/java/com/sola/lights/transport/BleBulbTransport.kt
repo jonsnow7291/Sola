@@ -15,7 +15,9 @@ import com.sola.lights.protocol.BulbState
 import com.sola.lights.protocol.Message
 import com.sola.lights.protocol.MessageAssembler
 import com.sola.lights.protocol.WifiSetupProtocol
-import com.sola.lights.protocol.ZenggePacketBuilder
+import com.sola.lights.protocol.BulbCodec
+import com.sola.lights.protocol.Tone
+import com.sola.lights.protocol.ZenggePacketCodec
 import com.sola.lights.protocol.toHex
 import java.io.IOException
 import java.util.UUID
@@ -38,6 +40,7 @@ class BleBulbTransport(
     private val context: Context,
     private val mac: String,
     private val log: (String) -> Unit,
+    private val codec: BulbCodec = ZenggePacketCodec,
 ) : BulbTransport {
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
@@ -111,8 +114,9 @@ class BleBulbTransport(
     private fun onNotification(value: ByteArray) {
         log("[BLE] $mac RX ${value.toHex()}")
         assembler.feed(value)?.let { replies.trySend(it) }
-        BulbState.parsePower(value)?.let { _power.tryEmit(it) }
-        BulbState.parseNotification(value)?.let { states.trySend(it) }
+        val reading = codec.readNotification(value)
+        reading.power?.let { _power.tryEmit(it) }
+        reading.state?.let { states.trySend(it) }
     }
 
     /** Lanza una operación GATT y espera su callback. Llamar con [gattQueue] tomado. */
@@ -217,7 +221,7 @@ class BleBulbTransport(
     }
 
     private suspend fun send(payload: ByteArray) =
-        write(secret = false) { ZenggePacketBuilder.bleFrame(it, payload) }
+        write(secret = false) { codec.bleFrame(it, payload) }
 
     /** @param secret true si la trama lleva la clave del Wi-Fi: no se escribe en la consola. */
     private suspend fun write(secret: Boolean, build: (Int) -> ByteArray) = withContext(Dispatchers.IO) {
@@ -258,21 +262,21 @@ class BleBulbTransport(
         write(secret = false) { WifiSetupProtocol.frame(it, command, data) }
     }
 
-    override suspend fun preview(payload: ByteArray) = send(payload)
+    override suspend fun preview(tone: Tone) = send(codec.command(tone))
 
-    override suspend fun turnOn() = send(ZenggePacketBuilder.power(true))
+    override suspend fun turnOn() = send(codec.power(true))
 
-    override suspend fun turnOff() = send(ZenggePacketBuilder.power(false))
+    override suspend fun turnOff() = send(codec.power(false))
 
     override suspend fun setColor(r: Int, g: Int, b: Int) =
-        send(ZenggePacketBuilder.color(r, g, b))
+        send(codec.command(Tone.Rgb(r, g, b)))
 
     override suspend fun setWhite(warmth: Int, brightness: Int) =
-        send(ZenggePacketBuilder.white(warmth, brightness))
+        send(codec.command(Tone.White(warmth, brightness)))
 
     override suspend fun queryState(): BulbState? = queryLock.withLock {
         states.tryReceive() // descarta respuestas viejas
-        send(ZenggePacketBuilder.stateQuery())
+        send(codec.stateQuery())
         withTimeoutOrNull(TIMEOUT_MS) { states.receive() }
     }
 

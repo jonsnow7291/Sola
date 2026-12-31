@@ -15,6 +15,8 @@ import com.sola.lights.data.BulbRepository
 import com.sola.lights.data.LanDiscovery
 import com.sola.lights.protocol.BulbState
 import com.sola.lights.protocol.Tone
+import com.sola.lights.protocol.ZenggePacketCodec
+import com.sola.lights.transport.ToneQueue
 import com.sola.lights.scenes.SleepTimer
 import com.sola.lights.scenes.WakePlan
 import com.sola.lights.scenes.WakeAlarm
@@ -38,7 +40,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,8 +92,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val transports = mutableMapOf<String, SwitchingBulbTransport>()
     private val scopes = mutableMapOf<String, CoroutineScope>()
     private val applied = mutableMapOf<String, Pair<String, TransportMode>>()
-    /** Por bombillo, solo el último tono pendiente: (tono, es el definitivo). */
-    private val tones = mutableMapOf<String, Channel<Pair<Tone, Boolean>>>()
+    private val tones = mutableMapOf<String, ToneQueue>()
     /** Lo último que el bombillo confirmó: a esto se vuelve si una orden falla. */
     private val confirmed = mutableMapOf<String, Pair<Boolean, BulbState?>>()
     private var scanJob: Job? = null
@@ -242,20 +242,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 updateBulb(mac) { it.copy(isOn = on) }
             }
         }
-        val queue = Channel<Pair<Tone, Boolean>>(Channel.CONFLATED)
-        tones[mac] = queue
-        scope.launch {
-            for ((tone, final) in queue) {
-                run(mac, quiet = !final, onFailure = { if (final) revert(mac) }) { t ->
-                    when {
-                        !final -> t.preview(tone.payload())
-                        tone is Tone.Rgb -> t.setColor(tone.r, tone.g, tone.b)
-                        tone is Tone.White -> t.setWhite(tone.warmth, tone.brightness)
-                    }
-                    if (final) confirmed[mac] = true to tone.toState()
-                }.join()
-                delay(PREVIEW_GAP_MS)
-            }
+        tones[mac] = ToneQueue(scope) { tone, final ->
+            run(mac, quiet = !final, onFailure = { if (final) revert(mac) }) { t ->
+                when {
+                    !final -> t.preview(tone)
+                    tone is Tone.Rgb -> t.setColor(tone.r, tone.g, tone.b)
+                    tone is Tone.White -> t.setWhite(tone.warmth, tone.brightness)
+                }
+                if (final) confirmed[mac] = true to ZenggePacketCodec.stateOf(tone)
+            }.join()
         }
     }
 
@@ -333,6 +328,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** La pantalla cambia al instante; si fallan Wi-Fi y BLE, vuelve atrás. */
     fun setPower(mac: String?, on: Boolean) = targets(mac).forEach { target ->
         remember(target)
+        tones[target]?.clear() // un valor del deslizador sin enviar no debe deshacer esto
         updateBulb(target) { it.copy(isOn = on) }
         run(target, onFailure = { revert(target) }) {
             if (on) it.turnOn() else it.turnOff()
@@ -343,8 +339,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** @param final false mientras se arrastra, true al soltar. */
     fun setTone(mac: String?, tone: Tone, final: Boolean) = targets(mac).forEach { target ->
         remember(target)
-        updateBulb(target) { it.copy(isOn = true, light = tone.toState()) }
-        tones[target]?.trySend(tone to final)
+        updateBulb(target) { it.copy(isOn = true, light = ZenggePacketCodec.stateOf(tone)) }
+        tones[target]?.offer(tone, final)
     }
 
     /** Si aún no hay nada confirmado, se toma lo que se ve antes de cambiarlo. */
@@ -604,7 +600,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val KEEP_ALIVE_MS = 15_000L
         const val DISCOVERY_EVERY_MS = 60_000L
-        const val PREVIEW_GAP_MS = 80L
         const val SCAN_MS = 15_000L
         const val MAX_BACKUP = 200_000
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")

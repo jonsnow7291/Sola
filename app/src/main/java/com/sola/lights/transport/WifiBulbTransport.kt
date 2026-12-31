@@ -1,8 +1,9 @@
 package com.sola.lights.transport
 
 import com.sola.lights.protocol.BulbState
-import com.sola.lights.protocol.LanStreamParser
-import com.sola.lights.protocol.ZenggePacketBuilder
+import com.sola.lights.protocol.BulbCodec
+import com.sola.lights.protocol.Tone
+import com.sola.lights.protocol.ZenggePacketCodec
 import com.sola.lights.protocol.toHex
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -26,6 +27,7 @@ class WifiBulbTransport(
     private val host: String,
     private val log: (String) -> Unit,
     private val port: Int = 5577,
+    private val codec: BulbCodec = ZenggePacketCodec,
 ) : BulbTransport {
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
@@ -95,7 +97,8 @@ class WifiBulbTransport(
         }
     }
 
-    override suspend fun preview(payload: ByteArray) = withContext(Dispatchers.IO) {
+    override suspend fun preview(tone: Tone) = withContext(Dispatchers.IO) {
+        val payload = codec.command(tone)
         lock.withLock {
             try {
                 Socket().use { s ->
@@ -111,11 +114,11 @@ class WifiBulbTransport(
     }
 
     private fun ask(s: Socket): BulbState {
-        val query = ZenggePacketBuilder.stateQuery()
+        val query = codec.stateQuery()
         log("[TCP] $host TX ${query.toHex()}")
         s.getOutputStream().apply { write(query); flush() }
 
-        val parser = LanStreamParser {}
+        val reader = codec.streamReader {}
         val input = s.getInputStream()
         val chunk = ByteArray(256)
         val deadline = System.nanoTime() + TIMEOUT_MS * 1_000_000L
@@ -123,7 +126,7 @@ class WifiBulbTransport(
             val read = input.read(chunk)
             if (read < 0 || System.nanoTime() > deadline) throw IOException("$host no respondió")
             log("[TCP] $host RX ${chunk.copyOf(read).toHex()}")
-            parser.feed(chunk, read)?.let { return it }
+            reader.feed(chunk, read)?.let { return it }
         }
     }
 
@@ -131,15 +134,15 @@ class WifiBulbTransport(
         exchange(payload, expectOn)
     }
 
-    override suspend fun turnOn() = send(ZenggePacketBuilder.power(true), expectOn = true)
+    override suspend fun turnOn() = send(codec.power(true), expectOn = true)
 
-    override suspend fun turnOff() = send(ZenggePacketBuilder.power(false), expectOn = false)
+    override suspend fun turnOff() = send(codec.power(false), expectOn = false)
 
     override suspend fun setColor(r: Int, g: Int, b: Int) =
-        send(ZenggePacketBuilder.color(r, g, b), expectOn = true)
+        send(codec.command(Tone.Rgb(r, g, b)), expectOn = true)
 
     override suspend fun setWhite(warmth: Int, brightness: Int) =
-        send(ZenggePacketBuilder.white(warmth, brightness), expectOn = true)
+        send(codec.command(Tone.White(warmth, brightness)), expectOn = true)
 
     override suspend fun queryState(): BulbState = exchange(null)
 

@@ -1,6 +1,7 @@
 package com.sola.lights.transport
 
 import com.sola.lights.protocol.BulbState
+import com.sola.lights.protocol.Tone
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,7 +111,7 @@ class SwitchingBulbTransport(
 
     override suspend fun queryState(): BulbState? = run { it.queryState() }
 
-    override suspend fun preview(payload: ByteArray) = run { it.preview(payload) }
+    override suspend fun preview(tone: Tone) = run { it.preview(tone) }
 
     override fun disconnect() {
         _link.value = null

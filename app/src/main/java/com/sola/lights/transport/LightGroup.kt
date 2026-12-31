@@ -74,7 +74,7 @@ class LightGroup(private val context: Context, private val bulbs: List<BulbConfi
         val scope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.Job())
         val transports = bulbs.map { config ->
             SwitchingBulbTransport(
-                ble = BleBulbTransport(context, config.mac) {},
+                ble = BleBulbTransport(context, config.mac, log = {}),
                 wifi = config.ip.takeIf { it.isNotBlank() }?.let { WifiBulbTransport(it, {}) },
                 mode = forced ?: config.mode,
                 scope = scope,
