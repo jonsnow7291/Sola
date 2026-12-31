@@ -11,6 +11,9 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Build
 import com.sola.lights.protocol.BulbState
+import com.sola.lights.protocol.Message
+import com.sola.lights.protocol.MessageAssembler
+import com.sola.lights.protocol.WifiSetupProtocol
 import com.sola.lights.protocol.ZenggePacketBuilder
 import com.sola.lights.protocol.toHex
 import java.io.IOException
@@ -54,6 +57,8 @@ class BleBulbTransport(
     @Volatile private var tx: BluetoothGattCharacteristic? = null
     @Volatile private var pending: CompletableDeferred<Boolean>? = null
     private var seq = 0
+    private val assembler = MessageAssembler()
+    private val replies = Channel<Message>(Channel.UNLIMITED)
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
@@ -102,6 +107,7 @@ class BleBulbTransport(
 
     private fun onNotification(value: ByteArray) {
         log("[BLE] $mac RX ${value.toHex()}")
+        assembler.feed(value)?.let { replies.trySend(it) }
         BulbState.parsePower(value)?.let { _power.tryEmit(it) }
         BulbState.parseNotification(value)?.let { states.trySend(it) }
     }
@@ -186,16 +192,37 @@ class BleBulbTransport(
         }
     }
 
-    private suspend fun send(payload: ByteArray) = withContext(Dispatchers.IO) {
+    private suspend fun send(payload: ByteArray) =
+        write(secret = false) { ZenggePacketBuilder.bleFrame(it, payload) }
+
+    /** @param secret true si la trama lleva la clave del Wi-Fi: no se escribe en la consola. */
+    private suspend fun write(secret: Boolean, build: (Int) -> ByteArray) = withContext(Dispatchers.IO) {
         gattQueue.withLock {
             val g = gatt
             val c = tx
             if (g == null || c == null) throw IOException("$mac no está conectado")
             seq = (seq + 1) and 0xFF
-            val frame = ZenggePacketBuilder.bleFrame(seq, payload)
-            log("[BLE] $mac TX ${frame.toHex()}")
+            val frame = build(seq)
+            log("[BLE] $mac TX ${if (secret) "(datos del Wi-Fi ocultos)" else frame.toHex()}")
             if (!await { writeFrame(g, c, frame) }) throw IOException("Falló el envío a $mac")
         }
+    }
+
+    /** Envía una orden de vinculación y espera la respuesta a esa misma orden. */
+    suspend fun request(command: Int, data: ByteArray, secret: Boolean = false): ByteArray? =
+        queryLock.withLock {
+            while (replies.tryReceive().isSuccess) Unit // descarta respuestas viejas
+            write(secret) { WifiSetupProtocol.frame(it, command, data) }
+            withTimeoutOrNull(TIMEOUT_MS) {
+                var reply = replies.receive()
+                while (reply.command != command) reply = replies.receive()
+                reply.data
+            }
+        }
+
+    /** Para órdenes que el bombillo no responde. */
+    suspend fun tell(command: Int, data: ByteArray) {
+        write(secret = false) { WifiSetupProtocol.frame(it, command, data) }
     }
 
     override suspend fun turnOn() = send(ZenggePacketBuilder.power(true))

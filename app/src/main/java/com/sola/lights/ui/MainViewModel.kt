@@ -15,6 +15,8 @@ import com.sola.lights.transport.Link
 import com.sola.lights.transport.SwitchingBulbTransport
 import com.sola.lights.transport.TransportMode
 import com.sola.lights.transport.WifiBulbTransport
+import com.sola.lights.transport.WifiNetwork
+import com.sola.lights.transport.WifiSetup
 import java.io.IOException
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -39,7 +41,16 @@ data class BulbUi(
     val light: BulbState? = null,
 )
 
+data class SetupUi(
+    val mac: String,
+    val busy: Boolean = true,
+    val message: String = "Conectando por Bluetooth…",
+    val networks: List<WifiNetwork> = emptyList(),
+    val done: Boolean = false,
+)
+
 data class UiState(
+    val setup: SetupUi? = null,
     val bulbs: List<BulbUi> = emptyList(),
     val scanning: Boolean = false,
     val found: List<FoundBulb> = emptyList(),
@@ -53,6 +64,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val applied = mutableMapOf<String, Pair<String, TransportMode>>()
     private var scanJob: Job? = null
     private var discoveryJob: Job? = null
+    private var setupJob: Job? = null
+    private var setup: WifiSetup? = null
+    private var setupBle: BleBulbTransport? = null
 
     private val _state = MutableStateFlow(UiState())
     val state = _state.asStateFlow()
@@ -253,6 +267,78 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repository.remove(mac) }
     }
 
+    /** Saca el bombillo del Wi-Fi y olvida su IP. */
+    fun resetWifi(mac: String) {
+        val session = startSession(mac)
+        setupStep {
+            session.connect()
+            updateSetup { it.copy(message = "Restableciendo…") }
+            session.reset()
+            setupBle?.disconnect()
+            repository.bulbs.first().find { it.mac == mac }?.let { repository.save(it.copy(ip = "")) }
+            updateSetup {
+                it.copy(message = "Orden enviada. Cierra y entra a Editar para vincularlo.", done = true)
+            }
+        }
+    }
+
+    fun openSetup(mac: String) {
+        val session = startSession(mac)
+        setupStep {
+            session.connect()
+            updateSetup { it.copy(message = "Buscando redes…") }
+            val networks = session.networks()
+            updateSetup { it.copy(message = "Elige la red (2,4 GHz)", networks = networks) }
+        }
+    }
+
+    private fun startSession(mac: String): WifiSetup {
+        closeSetup()
+        transports[mac]?.disconnect() // el bombillo solo admite una conexión BLE
+        val ble = BleBulbTransport(getApplication(), mac, ::log)
+        val session = WifiSetup(ble)
+        setupBle = ble
+        setup = session
+        _state.update { it.copy(setup = SetupUi(mac)) }
+        return session
+    }
+
+    fun joinWifi(network: WifiNetwork, password: String) {
+        val session = setup ?: return
+        setupStep {
+            updateSetup { it.copy(message = "Vinculando a ${network.ssid}…") }
+            val ip = session.join(network, password)
+            val mac = _state.value.setup?.mac ?: return@setupStep
+            repository.bulbs.first().find { it.mac == mac }?.let { repository.save(it.copy(ip = ip)) }
+            updateSetup { it.copy(message = "Listo: conectado en $ip", done = true) }
+        }
+    }
+
+    fun closeSetup() {
+        setupJob?.cancel()
+        setupBle?.disconnect()
+        setupBle = null
+        setup = null
+        _state.update { it.copy(setup = null) }
+    }
+
+    private fun setupStep(step: suspend () -> Unit) {
+        setupJob = viewModelScope.launch {
+            updateSetup { it.copy(busy = true) }
+            try {
+                step()
+            } catch (e: IOException) {
+                updateSetup { it.copy(message = e.message ?: "Error de comunicación") }
+            } catch (e: SecurityException) {
+                updateSetup { it.copy(message = "Falta el permiso de Bluetooth") }
+            }
+            updateSetup { it.copy(busy = false) }
+        }
+    }
+
+    private fun updateSetup(change: (SetupUi) -> SetupUi) =
+        _state.update { it.copy(setup = it.setup?.let(change)) }
+
     fun clearLog() = _state.update { it.copy(log = emptyList()) }
 
     private fun log(message: String) {
@@ -265,6 +351,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        setupBle?.disconnect()
         transports.values.forEach { it.disconnect() }
     }
 

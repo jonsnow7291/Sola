@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,6 +26,13 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.sola.lights.transport.WifiNetwork
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,12 +91,15 @@ fun MainScreen(viewModel: MainViewModel, onScan: () -> Unit) {
         }
     }
 
+    state.setup?.let { WifiSetupDialog(it, viewModel::joinWifi, viewModel::closeSetup) }
+
     editing?.let { config ->
         EditDialog(
             config = config,
             onDismiss = { editing = null },
             onSave = { viewModel.save(it); editing = null },
-            onRemove = { viewModel.remove(config.mac); editing = null },
+            onSetupWifi = { viewModel.openSetup(config.mac); editing = null },
+            onReset = { viewModel.resetWifi(config.mac); editing = null },
         )
     }
 }
@@ -96,6 +107,22 @@ fun MainScreen(viewModel: MainViewModel, onScan: () -> Unit) {
 @Composable
 private fun BulbCard(bulb: BulbUi, viewModel: MainViewModel, onEdit: () -> Unit) {
     val mac = bulb.config.mac
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("¿Borrar ${bulb.config.name}?") },
+            text = { Text("Solo se quita de Sola. El bombillo no se restablece ni sale del Wi-Fi.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; viewModel.remove(mac) }) {
+                    Text("Borrar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") }
+            },
+        )
+    }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -118,9 +145,14 @@ private fun BulbCard(bulb: BulbUi, viewModel: MainViewModel, onEdit: () -> Unit)
                         ConnectionState.CONNECTING -> "Conectando…"
                         ConnectionState.DISCONNECTED -> "Desconectado"
                     },
-                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelMedium,
                 )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { confirmDelete = true }) {
+                    Text("Borrar", color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.weight(1f))
                 TextButton(onClick = onEdit) { Text("Editar") }
                 if (bulb.connection == ConnectionState.DISCONNECTED) {
                     TextButton(onClick = { viewModel.connect(mac) }) { Text("Conectar") }
@@ -249,8 +281,10 @@ private fun EditDialog(
     config: BulbConfig,
     onDismiss: () -> Unit,
     onSave: (BulbConfig) -> Unit,
-    onRemove: () -> Unit,
+    onSetupWifi: () -> Unit,
+    onReset: () -> Unit,
 ) {
+    var confirmReset by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(config.name) }
     var ip by remember { mutableStateOf(config.ip) }
     var mode by remember { mutableStateOf(config.mode) }
@@ -266,7 +300,18 @@ private fun EditDialog(
                         FilterChip(mode == it, { mode = it }, { Text(it.label) })
                     }
                 }
-                TextButton(onClick = onRemove) { Text("Eliminar bombillo") }
+                if (config.ip.isBlank()) {
+                    TextButton(onClick = onSetupWifi) { Text("Vincular al Wi-Fi") }
+                } else {
+                    Text("Ya está vinculado al Wi-Fi.", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { if (confirmReset) onReset() else confirmReset = true }) {
+                        Text(
+                            if (confirmReset) "Toca otra vez para sacarlo del Wi-Fi"
+                            else "Restablecer",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -275,5 +320,53 @@ private fun EditDialog(
             }) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun WifiSetupDialog(
+    setup: SetupUi,
+    onJoin: (WifiNetwork, String) -> Unit,
+    onClose: () -> Unit,
+) {
+    var selected by remember { mutableStateOf<WifiNetwork?>(null) }
+    // La clave solo vive en memoria mientras el diálogo está abierto.
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Wi-Fi del bombillo") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(setup.message)
+                if (setup.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (!setup.done) {
+                    setup.networks.forEach {
+                        FilterChip(selected == it, { selected = it }, { Text(it.ssid) })
+                    }
+                    if (selected != null) {
+                        OutlinedTextField(
+                            password,
+                            { password = it },
+                            label = { Text("Clave del Wi-Fi") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!setup.done) {
+                TextButton(
+                    onClick = { selected?.let { onJoin(it, password) } },
+                    enabled = !setup.busy && selected != null,
+                ) { Text("Vincular") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cerrar") } },
     )
 }

@@ -22,6 +22,13 @@ Trama: `00 seq 80 00 00 LEN LEN+1 CMD` + payload. `LEN` incluye el checksum
 
 Cierra la app del celular antes de probar: conectado, el bombillo no se anuncia.
 
+## Vincular un bombillo al Wi-Fi
+
+**Editar → Vincular al Wi-Fi** (solo aparece si el bombillo no tiene IP). Va por BLE, con la cabecera de siempre (el byte 8 es la
+orden) y sin checksum: `01` busca redes, `02` prepara, `04` envía
+`{"ssid","password","bssid"}` y `03` consulta (`state` 4 = conectado). No se envía la
+orden `05` (servidor del fabricante). **Restablecer** envía `08`, que saca el bombillo del Wi-Fi.
+
 ## Sonda desde Linux
 
     python -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt
