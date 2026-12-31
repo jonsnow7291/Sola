@@ -1,0 +1,242 @@
+package com.sola.lights.transport
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.Context
+import android.os.Build
+import com.sola.lights.protocol.BulbState
+import com.sola.lights.protocol.ZenggePacketBuilder
+import com.sola.lights.protocol.toHex
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Los permisos BLUETOOTH_CONNECT se piden en MainActivity antes de usar esta clase. */
+@SuppressLint("MissingPermission")
+class BleBulbTransport(
+    private val context: Context,
+    private val mac: String,
+    private val log: (String) -> Unit,
+) : BulbTransport {
+
+    private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
+    override val connectionState = _connectionState.asStateFlow()
+
+    private val _power = MutableSharedFlow<Boolean>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    override val power = _power.asSharedFlow()
+
+    /** Android solo admite una operación GATT a la vez: todas pasan por aquí. */
+    private val gattQueue = Mutex()
+    private val queryLock = Mutex()
+    private val states = Channel<BulbState>(Channel.CONFLATED)
+
+    @Volatile private var gatt: BluetoothGatt? = null
+    @Volatile private var tx: BluetoothGattCharacteristic? = null
+    @Volatile private var pending: CompletableDeferred<Boolean>? = null
+    private var seq = 0
+
+    private val callback = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                pending?.complete(true)
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                log("$mac desconectado (status $status)")
+                close(g)
+            }
+        }
+
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+            pending?.complete(status == BluetoothGatt.GATT_SUCCESS)
+        }
+
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            pending?.complete(status == BluetoothGatt.GATT_SUCCESS)
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            pending?.complete(status == BluetoothGatt.GATT_SUCCESS)
+        }
+
+        override fun onCharacteristicWrite(
+            g: BluetoothGatt,
+            c: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            pending?.complete(status == BluetoothGatt.GATT_SUCCESS)
+        }
+
+        // Android 13+
+        override fun onCharacteristicChanged(
+            g: BluetoothGatt,
+            c: BluetoothGattCharacteristic,
+            value: ByteArray,
+        ) = onNotification(value)
+
+        // Android 12
+        @Deprecated("Deprecated in API 33")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT < 33) onNotification(c.value)
+        }
+    }
+
+    private fun onNotification(value: ByteArray) {
+        log("$mac RX ${value.toHex()}")
+        BulbState.parsePower(value)?.let { _power.tryEmit(it) }
+        BulbState.parseNotification(value)?.let { states.trySend(it) }
+    }
+
+    /** Lanza una operación GATT y espera su callback. Llamar con [gattQueue] tomado. */
+    private suspend fun await(start: () -> Boolean): Boolean {
+        val result = CompletableDeferred<Boolean>()
+        pending = result
+        if (!start()) return false
+        return withTimeoutOrNull(TIMEOUT_MS) { result.await() } ?: false
+    }
+
+    override suspend fun connect(): Boolean = withContext(Dispatchers.IO) {
+        gattQueue.withLock {
+            if (_connectionState.value == ConnectionState.CONNECTED) return@withLock true
+            _connectionState.value = ConnectionState.CONNECTING
+            var ok = false
+            try {
+                ok = openGatt()
+            } finally {
+                if (ok && gatt != null) {
+                    _connectionState.value = ConnectionState.CONNECTED
+                } else {
+                    gatt?.let { close(it) }
+                    _connectionState.value = ConnectionState.DISCONNECTED
+                }
+            }
+            log("$mac ${if (ok) "conectado" else "no se pudo conectar"}")
+            ok
+        }
+    }
+
+    private suspend fun openGatt(): Boolean {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+        if (adapter == null || !adapter.isEnabled) {
+            log("Bluetooth apagado")
+            return false
+        }
+        val device = adapter.getRemoteDevice(mac)
+        val connected = await {
+            gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+            gatt != null
+        }
+        val g = gatt ?: return false
+        if (!connected) return false
+        // Sin un MTU mayor, la respuesta de estado llega cortada a 20 bytes.
+        await { g.requestMtu(255) }
+        if (!await { g.discoverServices() }) return false
+
+        val service = g.getService(SERVICE) ?: return false
+        tx = service.getCharacteristic(TX) ?: return false
+        val rx = service.getCharacteristic(RX) ?: return false
+        if (!g.setCharacteristicNotification(rx, true)) return false
+        val cccd = rx.getDescriptor(CCCD) ?: return false
+        return await { writeDescriptor(g, cccd) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun writeDescriptor(g: BluetoothGatt, d: BluetoothGattDescriptor): Boolean {
+        val value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        return if (Build.VERSION.SDK_INT >= 33) {
+            g.writeDescriptor(d, value) == 0
+        } else {
+            d.value = value
+            g.writeDescriptor(d)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun writeFrame(
+        g: BluetoothGatt,
+        c: BluetoothGattCharacteristic,
+        frame: ByteArray,
+    ): Boolean {
+        val type = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        return if (Build.VERSION.SDK_INT >= 33) {
+            g.writeCharacteristic(c, frame, type) == 0
+        } else {
+            c.writeType = type
+            c.value = frame
+            g.writeCharacteristic(c)
+        }
+    }
+
+    private suspend fun send(payload: ByteArray) = withContext(Dispatchers.IO) {
+        gattQueue.withLock {
+            val g = gatt
+            val c = tx
+            if (g == null || c == null) throw IOException("$mac no está conectado")
+            seq = (seq + 1) and 0xFF
+            val frame = ZenggePacketBuilder.bleFrame(seq, payload)
+            log("$mac TX ${frame.toHex()}")
+            if (!await { writeFrame(g, c, frame) }) throw IOException("Falló el envío a $mac")
+        }
+    }
+
+    override suspend fun turnOn() = send(ZenggePacketBuilder.power(true))
+
+    override suspend fun turnOff() = send(ZenggePacketBuilder.power(false))
+
+    override suspend fun setColor(r: Int, g: Int, b: Int) =
+        send(ZenggePacketBuilder.color(r, g, b))
+
+    override suspend fun setWhite(warmth: Int, brightness: Int) =
+        send(ZenggePacketBuilder.white(warmth, brightness))
+
+    override suspend fun queryState(): BulbState? = queryLock.withLock {
+        states.tryReceive() // descarta respuestas viejas
+        send(ZenggePacketBuilder.stateQuery())
+        withTimeoutOrNull(TIMEOUT_MS) { states.receive() }
+    }
+
+    override fun disconnect() {
+        gatt?.let {
+            it.disconnect()
+            close(it)
+        }
+    }
+
+    private fun close(g: BluetoothGatt) {
+        g.close()
+        if (gatt === g) {
+            gatt = null
+            tx = null
+            pending?.complete(false)
+            _connectionState.value = ConnectionState.DISCONNECTED
+        }
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 8_000L
+        fun uuid(short: String): UUID = UUID.fromString("0000$short-0000-1000-8000-00805f9b34fb")
+        val SERVICE = uuid("ffff")
+        val TX = uuid("ff01")
+        val RX = uuid("ff02")
+        val CCCD = uuid("2902")
+    }
+}

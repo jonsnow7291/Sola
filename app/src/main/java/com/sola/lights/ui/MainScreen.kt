@@ -1,0 +1,239 @@
+package com.sola.lights.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sola.lights.data.BulbConfig
+import com.sola.lights.transport.ConnectionState
+
+@Composable
+fun MainScreen(viewModel: MainViewModel, onScan: () -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var editing by remember { mutableStateOf<BulbConfig?>(null) }
+
+    Scaffold { insets ->
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().padding(insets),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { Text("Sola", style = MaterialTheme.typography.headlineMedium) }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { viewModel.setAllPower(true) }) { Text("Encender todo") }
+                    OutlinedButton(onClick = { viewModel.setAllPower(false) }) { Text("Apagar todo") }
+                }
+            }
+            items(state.bulbs, key = { it.config.mac }) { bulb ->
+                BulbCard(bulb, viewModel, onEdit = { editing = bulb.config })
+            }
+            item {
+                OutlinedButton(onClick = onScan, enabled = !state.scanning) {
+                    Text(if (state.scanning) "Buscando…" else "Buscar bombillos")
+                }
+            }
+            items(state.found, key = { "found-${it.mac}" }) { found ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${found.name}\n${found.mac}", Modifier.weight(1f))
+                    TextButton(onClick = { viewModel.add(found) }) { Text("Agregar") }
+                }
+            }
+            item { LightControls(state.bulbs, viewModel) }
+            item { LogConsole(state.log, onClear = viewModel::clearLog) }
+        }
+    }
+
+    editing?.let { config ->
+        EditDialog(
+            config = config,
+            onDismiss = { editing = null },
+            onSave = { viewModel.save(it); editing = null },
+            onRemove = { viewModel.remove(config.mac); editing = null },
+        )
+    }
+}
+
+@Composable
+private fun BulbCard(bulb: BulbUi, viewModel: MainViewModel, onEdit: () -> Unit) {
+    val mac = bulb.config.mac
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(bulb.config.name, style = MaterialTheme.typography.titleMedium)
+                    Text(mac, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = bulb.isOn, onCheckedChange = { viewModel.setPower(mac, it) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when (bulb.connection) {
+                        ConnectionState.CONNECTED -> "Conectado"
+                        ConnectionState.CONNECTING -> "Conectando…"
+                        ConnectionState.DISCONNECTED -> "Desconectado"
+                    },
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                TextButton(onClick = onEdit) { Text("Editar") }
+                if (bulb.connection == ConnectionState.DISCONNECTED) {
+                    TextButton(onClick = { viewModel.connect(mac) }) { Text("Conectar") }
+                } else {
+                    TextButton(onClick = { viewModel.disconnect(mac) }) { Text("Desconectar") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LightControls(bulbs: List<BulbUi>, viewModel: MainViewModel) {
+    var target by rememberSaveable { mutableStateOf<String?>(null) }
+    var hue by rememberSaveable { mutableFloatStateOf(0f) }
+    var saturation by rememberSaveable { mutableFloatStateOf(1f) }
+    var colorLevel by rememberSaveable { mutableFloatStateOf(1f) }
+    var warmth by rememberSaveable { mutableFloatStateOf(0.5f) }
+    var whiteLevel by rememberSaveable { mutableFloatStateOf(1f) }
+    val selected = target?.takeIf { mac -> bulbs.any { it.config.mac == mac } }
+
+    val color = Color.hsv(hue, saturation, colorLevel)
+    val sendColor = {
+        val argb = Color.hsv(hue, saturation, colorLevel).toArgb()
+        viewModel.setColor(selected, argb shr 16 and 0xFF, argb shr 8 and 0xFF, argb and 0xFF)
+    }
+    val sendWhite = {
+        viewModel.setWhite(selected, (warmth * 100).toInt(), (whiteLevel * 100).toInt())
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Aplicar a", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected == null, { target = null }, { Text("Todos") })
+            bulbs.forEach {
+                FilterChip(
+                    selected == it.config.mac,
+                    { target = it.config.mac },
+                    { Text(it.config.name) },
+                )
+            }
+        }
+
+        Text("Color", style = MaterialTheme.typography.titleMedium)
+        Box(
+            Modifier.fillMaxWidth().height(32.dp).clip(RoundedCornerShape(8.dp)).background(color),
+        )
+        LabeledSlider("Tono", hue, { hue = it }, sendColor, 0f..360f)
+        LabeledSlider("Saturación", saturation, { saturation = it }, sendColor)
+        LabeledSlider("Brillo", colorLevel, { colorLevel = it }, sendColor, 0.01f..1f)
+
+        Text("Blanco", style = MaterialTheme.typography.titleMedium)
+        LabeledSlider("Frío ↔ Cálido", warmth, { warmth = it }, sendWhite)
+        LabeledSlider("Brillo", whiteLevel, { whiteLevel = it }, sendWhite, 0.01f..1f)
+    }
+}
+
+/** Envía al soltar el control, para no saturar el enlace BLE. */
+@Composable
+private fun LabeledSlider(
+    label: String,
+    value: Float,
+    onChange: (Float) -> Unit,
+    onDone: () -> Unit,
+    range: ClosedFloatingPointRange<Float> = 0f..1f,
+) {
+    Text(label, style = MaterialTheme.typography.labelMedium)
+    Slider(value, onChange, onValueChangeFinished = onDone, valueRange = range)
+}
+
+@Composable
+private fun LogConsole(lines: List<String>, onClear: () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Row {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Ocultar consola" else "Consola (${lines.size})")
+                }
+                if (expanded) TextButton(onClick = onClear) { Text("Limpiar") }
+            }
+            if (expanded) {
+                SelectionContainer {
+                    Column {
+                        lines.takeLast(30).asReversed().forEach {
+                            Text(
+                                it,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditDialog(
+    config: BulbConfig,
+    onDismiss: () -> Unit,
+    onSave: (BulbConfig) -> Unit,
+    onRemove: () -> Unit,
+) {
+    var name by remember { mutableStateOf(config.name) }
+    var ip by remember { mutableStateOf(config.ip) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(config.mac) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true)
+                OutlinedTextField(ip, { ip = it }, label = { Text("IP local") }, singleLine = true)
+                TextButton(onClick = onRemove) { Text("Eliminar bombillo") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(config.copy(name = name.ifBlank { config.name }.trim(), ip = ip.trim()))
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
