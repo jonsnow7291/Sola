@@ -13,54 +13,52 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import com.sola.lights.ui.MainScreen
 import com.sola.lights.ui.MainViewModel
+import com.sola.lights.ui.SolaApp
+import com.sola.lights.ui.theme.SolaTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private val permissions =
         arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-    private var scanAfterGrant = false
-
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            if (hasPermissions()) onReady()
+            if (hasPermissions()) viewModel.onForeground()
         }
 
     private val enableBluetooth =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == RESULT_OK) onReady()
-        }
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                MainScreen(viewModel, onScan = ::scan)
-            }
+            SolaTheme { SolaApp(viewModel, onAddRequested = ::askForBluetooth) }
         }
         if (!hasPermissions()) permissionRequest.launch(permissions)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) viewModel.onBackground()
     }
 
     private fun hasPermissions() =
         permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
-    private fun scan() {
-        scanAfterGrant = true
-        if (hasPermissions()) onReady() else permissionRequest.launch(permissions)
-    }
-
-    private fun onReady() {
-        val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
-        if (!adapter.isEnabled) {
-            enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-        } else if (scanAfterGrant) {
-            scanAfterGrant = false
-            viewModel.startScan()
+    /** Para agregar un bombillo hacen falta permisos y el Bluetooth encendido. */
+    private fun askForBluetooth() {
+        if (!hasPermissions()) {
+            permissionRequest.launch(permissions)
+            return
         }
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        if (!adapter.isEnabled) enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
     }
 }

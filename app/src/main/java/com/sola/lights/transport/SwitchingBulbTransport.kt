@@ -49,6 +49,14 @@ class SwitchingBulbTransport(
 
     override suspend fun connect(): Boolean = lock.withLock { open() != null }
 
+    /** En AUTO, vuelve a Wi-Fi si se había caído a BLE y ya responde. */
+    suspend fun preferWifi() = lock.withLock {
+        if (mode == TransportMode.AUTO && _link.value == Link.BLE && wifi?.connect() == true) {
+            _link.value = Link.WIFI
+            ble.disconnect()
+        }
+    }
+
     private fun transportOf(link: Link) = if (link == Link.WIFI) wifi else ble
 
     private fun isUp(link: Link) =
@@ -96,6 +104,8 @@ class SwitchingBulbTransport(
         run { it.setWhite(warmth, brightness) }
 
     override suspend fun queryState(): BulbState? = run { it.queryState() }
+
+    override suspend fun preview(payload: ByteArray) = run { it.preview(payload) }
 
     override fun disconnect() {
         _link.value = null

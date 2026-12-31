@@ -225,6 +225,8 @@ class BleBulbTransport(
         write(secret = false) { WifiSetupProtocol.frame(it, command, data) }
     }
 
+    override suspend fun preview(payload: ByteArray) = send(payload)
+
     override suspend fun turnOn() = send(ZenggePacketBuilder.power(true))
 
     override suspend fun turnOff() = send(ZenggePacketBuilder.power(false))

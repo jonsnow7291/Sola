@@ -19,5 +19,8 @@ interface BulbTransport {
     suspend fun setColor(r: Int, g: Int, b: Int)
     suspend fun setWhite(warmth: Int, brightness: Int)
     suspend fun queryState(): BulbState?
+
+    /** Envío rápido y sin confirmación, para mientras se arrastra un control. */
+    suspend fun preview(payload: ByteArray)
     fun disconnect()
 }

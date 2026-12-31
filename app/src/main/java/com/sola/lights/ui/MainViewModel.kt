@@ -7,9 +7,11 @@ import com.sola.lights.data.BulbConfig
 import com.sola.lights.data.BulbRepository
 import com.sola.lights.data.LanDiscovery
 import com.sola.lights.protocol.BulbState
-import com.sola.lights.protocol.ZenggePacketBuilder
+import com.sola.lights.protocol.Tone
+import com.sola.lights.transport.GroupState
+import com.sola.lights.quick.publishShortcuts
+import com.sola.lights.quick.LightActions
 import com.sola.lights.transport.BleBulbTransport
-import com.sola.lights.transport.BulbTransport
 import com.sola.lights.transport.ConnectionState
 import com.sola.lights.transport.Link
 import com.sola.lights.transport.SwitchingBulbTransport
@@ -24,9 +26,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -50,11 +58,15 @@ data class SetupUi(
 )
 
 data class UiState(
-    val setup: SetupUi? = null,
+    val loaded: Boolean = false,
     val bulbs: List<BulbUi> = emptyList(),
+    val favorites: List<Tone> = emptyList(),
+    val setup: SetupUi? = null,
     val scanning: Boolean = false,
     val found: List<FoundBulb> = emptyList(),
     val log: List<String> = emptyList(),
+    /** Aviso breve para el usuario. */
+    val notice: String? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -62,8 +74,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val transports = mutableMapOf<String, SwitchingBulbTransport>()
     private val scopes = mutableMapOf<String, CoroutineScope>()
     private val applied = mutableMapOf<String, Pair<String, TransportMode>>()
+    /** Por bombillo, solo el último tono pendiente: (tono, es el definitivo). */
+    private val tones = mutableMapOf<String, Channel<Pair<Tone, Boolean>>>()
+    /** Lo último que el bombillo confirmó: a esto se vuelve si una orden falla. */
+    private val confirmed = mutableMapOf<String, Pair<Boolean, BulbState?>>()
     private var scanJob: Job? = null
     private var discoveryJob: Job? = null
+    private var lastDiscovery = 0L
+    private var keepAliveJob: Job? = null
     private var setupJob: Job? = null
     private var setup: WifiSetup? = null
     private var setupBle: BleBulbTransport? = null
@@ -73,21 +91,69 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            repository.bulbs.first() // espera a que haya algo que actualizar
-            discover()
-        }
-        viewModelScope.launch {
             repository.bulbs.collect { configs ->
                 configs.forEach(::watch)
                 _state.update { s ->
-                    s.copy(bulbs = configs.map { config ->
+                    s.copy(loaded = true, bulbs = configs.map { config ->
                         s.bulbs.find { it.config.mac == config.mac }?.copy(config = config)
                             ?: BulbUi(config)
                     })
                 }
             }
         }
+        publishShortcuts(app)
+        viewModelScope.launch {
+            // Mientras la app está conectada, el widget y el botón rápido la siguen.
+            state.map { s ->
+                val reachable = s.bulbs.count { it.connection == ConnectionState.CONNECTED }
+                GroupState(s.bulbs.size, reachable, s.bulbs.count { it.isOn })
+            }
+                .filter { it.reachable > 0 }
+                .distinctUntilChanged()
+                .collectLatest {
+                    delay(500)
+                    LightActions.publish(getApplication(), it)
+                }
+        }
+        viewModelScope.launch {
+            repository.favorites.collect { list -> _state.update { it.copy(favorites = list) } }
+        }
     }
+
+    // --- ciclo de vida: la app conecta sola y suelta el BLE al salir
+
+    fun onForeground() {
+        if (keepAliveJob?.isActive == true) return
+        keepAliveJob = viewModelScope.launch {
+            state.first { it.loaded }
+            // Conecta con las IP guardadas sin esperar a la búsqueda.
+            launch { discover(force = true) }
+            while (true) {
+                _state.value.bulbs.forEach { keepAlive(it) }
+                delay(KEEP_ALIVE_MS)
+            }
+        }
+    }
+
+    fun onBackground() {
+        keepAliveJob?.cancel()
+        keepAliveJob = null
+        transports.values.forEach { it.disconnect() }
+    }
+
+    private fun keepAlive(bulb: BulbUi) {
+        val mac = bulb.config.mac
+        if (_state.value.setup?.mac == mac || bulb.connection == ConnectionState.CONNECTING) return
+        run(mac, quiet = true) { transport ->
+            if (transport.link.value == Link.BLE && bulb.config.mode == TransportMode.AUTO) {
+                discover()
+                transport.preferWifi()
+            }
+            if (connect(mac, transport)) readState(mac, transport)
+        }
+    }
+
+    // --- transportes
 
     /** Crea el transporte del bombillo, o lo rehace si cambió su IP o su modo. */
     private fun watch(config: BulbConfig) {
@@ -96,7 +162,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (applied[mac] == settings) return
         release(mac)
         updateBulb(mac) { it.copy(connection = ConnectionState.DISCONNECTED, link = null) }
-        val scope = CoroutineScope(viewModelScope.coroutineContext + Job(viewModelScope.coroutineContext.job))
+        val parent = viewModelScope.coroutineContext
+        val scope = CoroutineScope(parent + Job(parent.job))
         val transport = SwitchingBulbTransport(
             ble = BleBulbTransport(getApplication(), mac, ::log),
             wifi = config.ip.takeIf { it.isNotBlank() }?.let { WifiBulbTransport(it, ::log) },
@@ -111,18 +178,82 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             transport.connectionState.collect { c -> updateBulb(mac) { it.copy(connection = c) } }
         }
         scope.launch { transport.link.collect { l -> updateBulb(mac) { it.copy(link = l) } } }
-        scope.launch { transport.power.collect { on -> updateBulb(mac) { it.copy(isOn = on) } } }
+        scope.launch {
+            transport.power.collect { on ->
+                confirmed[mac] = on to confirmed[mac]?.second
+                updateBulb(mac) { it.copy(isOn = on) }
+            }
+        }
+        val queue = Channel<Pair<Tone, Boolean>>(Channel.CONFLATED)
+        tones[mac] = queue
+        scope.launch {
+            for ((tone, final) in queue) {
+                run(mac, quiet = !final, onFailure = { if (final) revert(mac) }) { t ->
+                    when {
+                        !final -> t.preview(tone.payload())
+                        tone is Tone.Rgb -> t.setColor(tone.r, tone.g, tone.b)
+                        tone is Tone.White -> t.setWhite(tone.warmth, tone.brightness)
+                    }
+                    if (final) confirmed[mac] = true to tone.toState()
+                }.join()
+                delay(PREVIEW_GAP_MS)
+            }
+        }
     }
 
     private fun release(mac: String) {
         scopes.remove(mac)?.cancel()
         transports.remove(mac)?.disconnect()
+        tones.remove(mac)?.close()
         applied.remove(mac)
     }
 
+    private suspend fun connect(mac: String, transport: SwitchingBulbTransport): Boolean {
+        if (transport.connectionState.value == ConnectionState.CONNECTED) return true
+        val connected = transport.connect()
+        // Si no se llegó por Wi-Fi, quizá cambió la IP: se busca sin hacer esperar.
+        if (transport.link.value != Link.WIFI) viewModelScope.launch { discover() }
+        return connected
+    }
+
+    private suspend fun readState(mac: String, transport: SwitchingBulbTransport) {
+        val state = transport.queryState() ?: return
+        confirmed[mac] = state.isOn to state
+        updateBulb(mac) { it.copy(isOn = state.isOn, light = state) }
+    }
+
+    /** Cada bombillo corre en su propia corrutina: el grupo actúa en paralelo. */
+    private fun run(
+        mac: String,
+        quiet: Boolean = false,
+        onFailure: () -> Unit = {},
+        action: suspend (SwitchingBulbTransport) -> Unit,
+    ): Job = viewModelScope.launch {
+        val transport = transports[mac] ?: return@launch
+        try {
+            action(transport)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            log(e.message ?: "Error de comunicación")
+            onFailure()
+            if (!quiet) notify("No se pudo comunicar con ${nameOf(mac)}")
+        } catch (e: SecurityException) {
+            log("Falta el permiso de Bluetooth")
+            onFailure()
+            if (!quiet) notify("Falta el permiso de dispositivos cercanos")
+        }
+    }
+
     /** Actualiza las IP guardadas. Las llamadas simultáneas comparten la búsqueda. */
-    private suspend fun discover() {
-        val job = discoveryJob?.takeIf { it.isActive } ?: viewModelScope.launch {
+    private suspend fun discover(force: Boolean = false) {
+        val running = discoveryJob?.takeIf { it.isActive }
+        if (running == null) {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastDiscovery < DISCOVERY_EVERY_MS) return
+            lastDiscovery = now
+        }
+        val job = running ?: viewModelScope.launch {
             val found = LanDiscovery.discover()
             repository.bulbs.first().forEach { config ->
                 val ip = found[config.mac] ?: return@forEach
@@ -136,102 +267,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         job.join()
     }
 
-    fun connect(mac: String) = run(mac) { connectAndRefresh(mac, it) }
+    // --- órdenes de luz (mac = null significa todas)
 
-    fun connectAll() = _state.value.bulbs.forEach { connect(it.config.mac) }
+    private fun targets(mac: String?) =
+        _state.value.bulbs.map { it.config.mac }.filter { mac == null || it == mac }
 
-    fun disconnect(mac: String) {
-        transports[mac]?.disconnect()
+    /** La pantalla cambia al instante; si fallan Wi-Fi y BLE, vuelve atrás. */
+    fun setPower(mac: String?, on: Boolean) = targets(mac).forEach { target ->
+        remember(target)
+        updateBulb(target) { it.copy(isOn = on) }
+        run(target, onFailure = { revert(target) }) {
+            if (on) it.turnOn() else it.turnOff()
+            confirmed[target] = on to confirmed[target]?.second
+        }
     }
 
-    fun setPower(mac: String, on: Boolean) = run(mac) { transport ->
-        if (!connectAndRefresh(mac, transport)) return@run
-        if (on) transport.turnOn() else transport.turnOff()
-        updateBulb(mac) { it.copy(isOn = on) }
+    /** @param final false mientras se arrastra, true al soltar. */
+    fun setTone(mac: String?, tone: Tone, final: Boolean) = targets(mac).forEach { target ->
+        remember(target)
+        updateBulb(target) { it.copy(isOn = true, light = tone.toState()) }
+        tones[target]?.trySend(tone to final)
     }
 
-    fun setAllPower(on: Boolean) = _state.value.bulbs.forEach { setPower(it.config.mac, on) }
-
-    /** target = MAC de un bombillo, o null para todos los conectados. */
-    fun setColor(target: String?, r: Int, g: Int, b: Int) =
-        forTargets(target, BulbState(true, r, g, b, 0, 0)) { it.setColor(r, g, b) }
-
-    fun setWhite(target: String?, warmth: Int, brightness: Int) {
-        val payload = ZenggePacketBuilder.white(warmth, brightness)
-        val warm = payload[4].toInt() and 0xFF
-        val cold = payload[5].toInt() and 0xFF
-        forTargets(target, BulbState(true, 0, 0, 0, warm, cold)) { it.setWhite(warmth, brightness) }
-    }
-
-    /** Relee un bombillo conectado, por si cambió desde fuera de la app. */
-    fun refresh(mac: String) {
+    /** Si aún no hay nada confirmado, se toma lo que se ve antes de cambiarlo. */
+    private fun remember(mac: String) {
         val bulb = _state.value.bulbs.find { it.config.mac == mac } ?: return
-        if (bulb.connection == ConnectionState.CONNECTED) run(mac) { readState(mac, it) }
+        confirmed.getOrPut(mac) { bulb.isOn to bulb.light }
     }
 
-    private suspend fun readState(mac: String, transport: BulbTransport) {
-        val state = transport.queryState() ?: return
-        updateBulb(mac) { it.copy(isOn = state.isOn, light = state) }
+    private fun revert(mac: String) {
+        val (on, light) = confirmed[mac] ?: return
+        updateBulb(mac) { it.copy(isOn = on, light = light) }
     }
 
-    private fun forTargets(
-        target: String?,
-        sent: BulbState,
-        action: suspend (BulbTransport) -> Unit,
-    ) {
-        val macs = _state.value.bulbs
-            .filter { it.connection == ConnectionState.CONNECTED }
-            .map { it.config.mac }
-            .filter { target == null || it == target }
-        if (macs.isEmpty()) log("No hay bombillos conectados")
-        macs.forEach { mac ->
-            run(mac) { transport ->
-                action(transport)
-                updateBulb(mac) { it.copy(light = sent) }
-            }
-        }
+    fun addFavorite(tone: Tone) {
+        val list = _state.value.favorites
+        if (tone !in list) viewModelScope.launch { repository.saveFavorites(list + tone) }
     }
 
-    private suspend fun connectAndRefresh(mac: String, transport: SwitchingBulbTransport): Boolean {
-        if (transport.connectionState.value == ConnectionState.CONNECTED) return true
-        val connected = transport.connect()
-        // Si no se llegó por Wi-Fi, quizá cambió la IP: se busca sin hacer esperar.
-        val mode = _state.value.bulbs.find { it.config.mac == mac }?.config?.mode
-        if (transport.link.value != Link.WIFI && mode != TransportMode.BLE) {
-            viewModelScope.launch { discover() }
-        }
-        if (!connected) return false
-        readState(mac, transport)
-        return true
+    /** La primera de la lista es la del acceso directo "Escena favorita". */
+    fun pinFavorite(tone: Tone) {
+        val list = _state.value.favorites
+        viewModelScope.launch { repository.saveFavorites(listOf(tone) + (list - tone)) }
     }
 
-    /** Cada bombillo corre en su propia corrutina: el grupo actúa en paralelo. */
-    private fun run(mac: String, action: suspend (SwitchingBulbTransport) -> Unit) {
-        viewModelScope.launch {
-            // Solo se espera la búsqueda si aún no se conoce la IP.
-            val bulb = _state.value.bulbs.find { it.config.mac == mac } ?: return@launch
-            if (bulb.config.ip.isBlank() && bulb.config.mode != TransportMode.BLE) {
-                discover()
-            }
-            val transport = transports[mac] ?: return@launch
-            try {
-                action(transport)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IOException) {
-                log(e.message ?: "Error de comunicación")
-            } catch (e: SecurityException) {
-                log("Falta el permiso de Bluetooth")
-            }
-        }
+    fun removeFavorite(tone: Tone) {
+        viewModelScope.launch { repository.saveFavorites(_state.value.favorites - tone) }
     }
+
+    // --- bombillos
 
     fun startScan() {
         if (scanJob?.isActive == true) return
         _state.update { it.copy(scanning = true, found = emptyList()) }
         scanJob = viewModelScope.launch {
             try {
-                withTimeoutOrNull(15_000) {
+                withTimeoutOrNull(SCAN_MS) {
                     scanBulbs(getApplication()).collect { bulb ->
                         _state.update { s ->
                             val known = s.bulbs.any { it.config.mac == bulb.mac } ||
@@ -241,20 +332,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: IllegalStateException) {
-                log(e.message ?: "No se pudo escanear")
+                notify(e.message ?: "No se pudo buscar")
             } catch (e: SecurityException) {
-                log("Falta el permiso de Bluetooth")
+                notify("Falta el permiso de dispositivos cercanos")
             } finally {
                 _state.update { it.copy(scanning = false) }
             }
         }
     }
 
-    fun add(bulb: FoundBulb) {
-        _state.update { s -> s.copy(found = s.found - bulb) }
+    fun stopScan() {
+        scanJob?.cancel()
+    }
+
+    /** Guarda un bombillo nuevo y busca si ya está en el Wi-Fi. */
+    fun add(mac: String, name: String, onReady: () -> Unit) {
         viewModelScope.launch {
-            repository.add(bulb.mac)
-            discover()
+            repository.add(mac)
+            val config = repository.bulbs.first().first { it.mac == mac }
+            if (name.isNotBlank()) repository.save(config.copy(name = name.trim()))
+            discover(force = true)
+            onReady()
         }
     }
 
@@ -267,6 +365,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repository.remove(mac) }
     }
 
+    // --- Wi-Fi del bombillo
+
+    fun openSetup(mac: String) {
+        val session = startSession(mac)
+        setupStep {
+            session.connect()
+            updateSetup { it.copy(message = "Buscando redes…") }
+            val networks = session.networks()
+            updateSetup { it.copy(message = "Elige tu red de 2,4 GHz", networks = networks) }
+        }
+    }
+
     /** Saca el bombillo del Wi-Fi y olvida su IP. */
     fun resetWifi(mac: String) {
         val session = startSession(mac)
@@ -276,19 +386,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             session.reset()
             setupBle?.disconnect()
             repository.bulbs.first().find { it.mac == mac }?.let { repository.save(it.copy(ip = "")) }
-            updateSetup {
-                it.copy(message = "Orden enviada. Cierra y entra a Editar para vincularlo.", done = true)
-            }
+            updateSetup { it.copy(message = "Listo: salió del Wi-Fi", done = true) }
         }
     }
 
-    fun openSetup(mac: String) {
-        val session = startSession(mac)
+    fun joinWifi(network: WifiNetwork, password: String) {
+        val session = setup ?: return
         setupStep {
-            session.connect()
-            updateSetup { it.copy(message = "Buscando redes…") }
-            val networks = session.networks()
-            updateSetup { it.copy(message = "Elige la red (2,4 GHz)", networks = networks) }
+            updateSetup { it.copy(message = "Conectando a ${network.ssid}…") }
+            val ip = session.join(network, password)
+            val mac = _state.value.setup?.mac ?: return@setupStep
+            repository.bulbs.first().find { it.mac == mac }?.let { repository.save(it.copy(ip = ip)) }
+            setupBle?.disconnect()
+            updateSetup { it.copy(message = "Conectado a ${network.ssid}", done = true) }
         }
     }
 
@@ -301,17 +411,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         setup = session
         _state.update { it.copy(setup = SetupUi(mac)) }
         return session
-    }
-
-    fun joinWifi(network: WifiNetwork, password: String) {
-        val session = setup ?: return
-        setupStep {
-            updateSetup { it.copy(message = "Vinculando a ${network.ssid}…") }
-            val ip = session.join(network, password)
-            val mac = _state.value.setup?.mac ?: return@setupStep
-            repository.bulbs.first().find { it.mac == mac }?.let { repository.save(it.copy(ip = ip)) }
-            updateSetup { it.copy(message = "Listo: conectado en $ip", done = true) }
-        }
     }
 
     fun closeSetup() {
@@ -330,7 +429,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: IOException) {
                 updateSetup { it.copy(message = e.message ?: "Error de comunicación") }
             } catch (e: SecurityException) {
-                updateSetup { it.copy(message = "Falta el permiso de Bluetooth") }
+                updateSetup { it.copy(message = "Falta el permiso de dispositivos cercanos") }
             }
             updateSetup { it.copy(busy = false) }
         }
@@ -339,7 +438,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun updateSetup(change: (SetupUi) -> SetupUi) =
         _state.update { it.copy(setup = it.setup?.let(change)) }
 
+    // --- varios
+
     fun clearLog() = _state.update { it.copy(log = emptyList()) }
+
+    fun noticeShown() = _state.update { it.copy(notice = null) }
+
+    private fun notify(message: String) = _state.update { it.copy(notice = message) }
+
+    private fun nameOf(mac: String) =
+        _state.value.bulbs.find { it.config.mac == mac }?.config?.name ?: mac
 
     private fun log(message: String) {
         val line = "${LocalTime.now().format(TIME)}  $message"
@@ -356,6 +464,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
+        const val KEEP_ALIVE_MS = 15_000L
+        const val DISCOVERY_EVERY_MS = 60_000L
+        const val PREVIEW_GAP_MS = 80L
+        const val SCAN_MS = 15_000L
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
     }
 }

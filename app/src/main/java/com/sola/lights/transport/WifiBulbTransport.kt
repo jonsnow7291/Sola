@@ -51,8 +51,12 @@ class WifiBulbTransport(
         }
     }
 
-    /** Envía [command] (si lo hay) y devuelve el estado que reporta el bombillo. */
-    private suspend fun exchange(command: ByteArray?): BulbState = withContext(Dispatchers.IO) {
+    /**
+     * Envía [command] (si lo hay) y devuelve el estado que reporta el bombillo.
+     * Tarda unas décimas en aplicar una orden y mientras tanto responde lo anterior:
+     * si se espera [expectOn], se vuelve a preguntar antes de dar el estado por bueno.
+     */
+    private suspend fun exchange(command: ByteArray?, expectOn: Boolean? = null): BulbState = withContext(Dispatchers.IO) {
         lock.withLock {
             try {
                 Socket().use { s ->
@@ -66,24 +70,14 @@ class WifiBulbTransport(
                         out.flush()
                         delay(SETTLE_MS)
                     }
-                    val query = ZenggePacketBuilder.stateQuery()
-                    log("[TCP] $host TX ${query.toHex()}")
-                    out.write(query)
-                    out.flush()
-
-                    val parser = LanStreamParser { _power.tryEmit(it) }
-                    val input = s.getInputStream()
-                    val chunk = ByteArray(256)
-                    val deadline = System.nanoTime() + TIMEOUT_MS * 1_000_000L
-                    var state: BulbState? = null
-                    while (state == null) {
-                        val read = input.read(chunk)
-                        if (read < 0 || System.nanoTime() > deadline) {
-                            throw IOException("$host no respondió")
-                        }
-                        log("[TCP] $host RX ${chunk.copyOf(read).toHex()}")
-                        state = parser.feed(chunk, read)
+                    var state = ask(s)
+                    var retries = RETRIES
+                    while (expectOn != null && state.isOn != expectOn && retries-- > 0) {
+                        delay(SETTLE_MS)
+                        state = ask(s)
                     }
+                    // Solo se informa el estado final, no los intermedios.
+                    _power.tryEmit(state.isOn)
                     _connectionState.value = ConnectionState.CONNECTED
                     state
                 }
@@ -96,19 +90,51 @@ class WifiBulbTransport(
         }
     }
 
-    private suspend fun send(payload: ByteArray) {
-        exchange(payload)
+    override suspend fun preview(payload: ByteArray) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            try {
+                Socket().use { s ->
+                    s.connect(InetSocketAddress(host, port), TIMEOUT_MS)
+                    s.getOutputStream().apply { write(payload); flush() }
+                    delay(PREVIEW_MS) // deja salir la trama antes de cerrar
+                }
+            } catch (e: IOException) {
+                _connectionState.value = ConnectionState.DISCONNECTED
+                throw e
+            }
+        }
     }
 
-    override suspend fun turnOn() = send(ZenggePacketBuilder.power(true))
+    private fun ask(s: Socket): BulbState {
+        val query = ZenggePacketBuilder.stateQuery()
+        log("[TCP] $host TX ${query.toHex()}")
+        s.getOutputStream().apply { write(query); flush() }
 
-    override suspend fun turnOff() = send(ZenggePacketBuilder.power(false))
+        val parser = LanStreamParser {}
+        val input = s.getInputStream()
+        val chunk = ByteArray(256)
+        val deadline = System.nanoTime() + TIMEOUT_MS * 1_000_000L
+        while (true) {
+            val read = input.read(chunk)
+            if (read < 0 || System.nanoTime() > deadline) throw IOException("$host no respondió")
+            log("[TCP] $host RX ${chunk.copyOf(read).toHex()}")
+            parser.feed(chunk, read)?.let { return it }
+        }
+    }
+
+    private suspend fun send(payload: ByteArray, expectOn: Boolean) {
+        exchange(payload, expectOn)
+    }
+
+    override suspend fun turnOn() = send(ZenggePacketBuilder.power(true), expectOn = true)
+
+    override suspend fun turnOff() = send(ZenggePacketBuilder.power(false), expectOn = false)
 
     override suspend fun setColor(r: Int, g: Int, b: Int) =
-        send(ZenggePacketBuilder.color(r, g, b))
+        send(ZenggePacketBuilder.color(r, g, b), expectOn = true)
 
     override suspend fun setWhite(warmth: Int, brightness: Int) =
-        send(ZenggePacketBuilder.white(warmth, brightness))
+        send(ZenggePacketBuilder.white(warmth, brightness), expectOn = true)
 
     override suspend fun queryState(): BulbState = exchange(null)
 
@@ -120,5 +146,7 @@ class WifiBulbTransport(
     private companion object {
         const val TIMEOUT_MS = 2_000
         const val SETTLE_MS = 300L
+        const val RETRIES = 5
+        const val PREVIEW_MS = 40L
     }
 }

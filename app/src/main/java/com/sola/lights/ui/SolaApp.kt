@@ -1,0 +1,87 @@
+package com.sola.lights.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sola.lights.ui.screens.AddBulbScreen
+import com.sola.lights.ui.screens.ControlScreen
+import com.sola.lights.ui.screens.HomeScreen
+import com.sola.lights.ui.screens.SettingsScreen
+
+private const val HOME = "home"
+private const val ALL = "*"
+
+/** Navegación: una pila de rutas "pantalla/mac". */
+@Composable
+fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var stack by rememberSaveable { mutableStateOf(HOME) }
+    val snackbar = remember { SnackbarHostState() }
+    val route = stack.substringAfterLast('|')
+    val screen = route.substringBefore('/')
+    val arg = route.substringAfter('/', "").ifEmpty { null }
+
+    fun go(to: String) {
+        stack = "$stack|$to"
+    }
+    fun back() {
+        if (screen == "add" || screen == "wifi" || screen == "settings") viewModel.closeSetup()
+        stack = stack.substringBeforeLast('|', HOME)
+    }
+    BackHandler(enabled = screen != HOME, onBack = ::back)
+
+    LaunchedEffect(state.notice) {
+        state.notice?.let {
+            viewModel.noticeShown()
+            snackbar.showSnackbar(it)
+        }
+    }
+
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { insets ->
+        Box(Modifier.padding(insets)) {
+            when (screen) {
+                "control" -> ControlScreen(
+                    state,
+                    mac = arg?.takeIf { it != ALL },
+                    onBack = ::back,
+                    onSettings = { go("settings/$it") },
+                    onPower = viewModel::setPower,
+                    onTone = viewModel::setTone,
+                    onSaveFavorite = viewModel::addFavorite,
+                    onRemoveFavorite = viewModel::removeFavorite,
+                    onPinFavorite = viewModel::pinFavorite,
+                )
+                "settings" -> SettingsScreen(
+                    state,
+                    viewModel,
+                    mac = arg.orEmpty(),
+                    onBack = ::back,
+                    onWifi = { go("wifi/$arg") },
+                    onDeleted = { stack = HOME },
+                )
+                "add", "wifi" -> AddBulbScreen(state, viewModel, wifiFor = arg, onClose = ::back)
+                else -> HomeScreen(
+                    state,
+                    onOpen = { go("control/${it ?: ALL}") },
+                    onPower = viewModel::setPower,
+                    onAdd = {
+                        onAddRequested()
+                        go("add")
+                    },
+                )
+            }
+        }
+    }
+}

@@ -9,6 +9,13 @@ import com.sola.lights.transport.Link
 import com.sola.lights.transport.SwitchingBulbTransport
 import com.sola.lights.transport.TransportMode
 import java.io.IOException
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineStart
+import kotlin.concurrent.thread
+import java.net.ServerSocket
+import java.io.DataInputStream
+import com.sola.lights.transport.WifiBulbTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -44,6 +51,7 @@ private class Fake(var reachable: Boolean = true, var failSend: Boolean = false)
     override suspend fun setColor(r: Int, g: Int, b: Int) = send()
     override suspend fun setWhite(warmth: Int, brightness: Int) = send()
     override suspend fun queryState(): BulbState? = null
+    override suspend fun preview(payload: ByteArray) = send()
     override fun disconnect() {
         connectionState.value = ConnectionState.DISCONNECTED
     }
@@ -56,6 +64,32 @@ class LanTransportTest {
             "00 00 00 00 00 00 81 81 35 23 61 30 50 00 40 ff 00 0a 00 f0 f3",
     )
     private val expected = BulbState(true, 0, 0x40, 0xFF, 0, 0)
+
+    /** El bombillo real sigue diciendo "encendido" justo después de apagarlo. */
+    @Test fun powerOffIgnoresStaleState() = runBlocking {
+        fun state(power: Int) = byteArrayOf(0x81.toByte(), 0x35, power.toByte(), 0x61, 0x30, 0x50,
+            0, 0x40, 0xFF.toByte(), 0, 0x0A, 0, 0xF0.toByte()).let { it + (it.sum() and 0xFF).toByte() }
+        ServerSocket(0).use { server ->
+            val bulb = thread {
+                server.accept().use { s ->
+                    val input = DataInputStream(s.getInputStream())
+                    input.readFully(ByteArray(4)) // apagar
+                    listOf(0x23, 0x24).forEach {
+                        input.readFully(ByteArray(4)) // consulta
+                        s.getOutputStream().write(state(it))
+                    }
+                }
+            }
+            val transport = WifiBulbTransport("127.0.0.1", {}, server.localPort)
+            val reported = mutableListOf<Boolean>()
+            val watch = launch(start = CoroutineStart.UNDISPATCHED) { transport.power.collect { reported += it } }
+            transport.turnOff()
+            yield()
+            watch.cancel()
+            bulb.join()
+            assertEquals(listOf(false), reported)
+        }
+    }
 
     @Test fun parsesDiscoveryReply() {
         assertEquals(
@@ -102,6 +136,18 @@ class LanTransportTest {
             assertEquals(Link.BLE, it.link.value)
         }
         assertEquals(1, ble.sent)
+    }
+
+    @Test fun autoReturnsToWifi() {
+        val ble = Fake()
+        val wifi = Fake(reachable = false)
+        switching(ble, wifi, TransportMode.AUTO) {
+            it.turnOn()
+            assertEquals(Link.BLE, it.link.value)
+            wifi.reachable = true
+            it.preferWifi()
+            assertEquals(Link.WIFI, it.link.value)
+        }
     }
 
     @Test(expected = IOException::class) fun wifiModeNeverUsesBle() =

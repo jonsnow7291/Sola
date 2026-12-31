@@ -24,10 +24,22 @@ Cierra la app del celular antes de probar: conectado, el bombillo no se anuncia.
 
 ## Vincular un bombillo al Wi-Fi
 
-**Editar → Vincular al Wi-Fi** (solo aparece si el bombillo no tiene IP). Va por BLE, con la cabecera de siempre (el byte 8 es la
+En **+** (o en los ajustes del bombillo), paso "Conectar al Wi-Fi". Va por BLE, con la cabecera de siempre (el byte 8 es la
 orden) y sin checksum: `01` busca redes, `02` prepara, `04` envía
 `{"ssid","password","bssid"}` y `03` consulta (`state` 4 = conectado). No se envía la
-orden `05` (servidor del fabricante). **Restablecer** envía `08`, que saca el bombillo del Wi-Fi.
+orden `05` (servidor del fabricante). **Sacar del Wi-Fi** envía `08`, que saca el bombillo del Wi-Fi.
+
+## Ajustes rápidos
+
+Edita los ajustes rápidos y arrastra el botón **Sola**. Apaga todo si hay alguna luz
+encendida; si no, enciende. Funciona sin desbloquear el teléfono. Al mantenerlo
+presionado se abre la lista de luces con sus interruptores.
+
+## Widget y accesos directos
+
+El widget **Sola** (2×1 a 4×1) muestra cuántas luces hay encendidas y las apaga o
+enciende. Al mantener presionado el icono: apagar todo, encender todo y la escena
+favorita (la primera de la lista de favoritos).
 
 ## Sonda desde Linux
 
