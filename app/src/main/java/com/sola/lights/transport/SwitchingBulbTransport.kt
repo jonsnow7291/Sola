@@ -50,10 +50,15 @@ class SwitchingBulbTransport(
     override suspend fun connect(): Boolean = lock.withLock { open() != null }
 
     /** En AUTO, vuelve a Wi-Fi si se había caído a BLE y ya responde. */
-    suspend fun preferWifi() = lock.withLock {
-        if (mode == TransportMode.AUTO && _link.value == Link.BLE && wifi?.connect() == true) {
-            _link.value = Link.WIFI
-            ble.disconnect()
+    suspend fun preferWifi() {
+        if (mode != TransportMode.AUTO || _link.value != Link.BLE) return
+        // La prueba va fuera del candado: mientras tanto las órdenes siguen por BLE.
+        if (wifi?.connect() != true) return
+        lock.withLock {
+            if (_link.value == Link.BLE) {
+                _link.value = Link.WIFI
+                ble.disconnect()
+            }
         }
     }
 

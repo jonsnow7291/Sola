@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import com.sola.lights.protocol.BulbState
 import com.sola.lights.protocol.Message
 import com.sola.lights.protocol.MessageAssembler
@@ -57,6 +58,8 @@ class BleBulbTransport(
     @Volatile private var tx: BluetoothGattCharacteristic? = null
     @Volatile private var pending: CompletableDeferred<Boolean>? = null
     private var seq = 0
+    /** Sube con cada disconnect(): así un reintento en curso sabe que ya no se quiere. */
+    @Volatile private var generation = 0
     private val assembler = MessageAssembler()
     private val replies = Channel<Message>(Channel.UNLIMITED)
 
@@ -123,25 +126,46 @@ class BleBulbTransport(
     override suspend fun connect(): Boolean = withContext(Dispatchers.IO) {
         gattQueue.withLock {
             if (_connectionState.value == ConnectionState.CONNECTED) return@withLock true
-            _connectionState.value = ConnectionState.CONNECTING
-            var ok = false
-            try {
-                ok = openGatt()
-            } finally {
-                if (ok && gatt != null) {
-                    _connectionState.value = ConnectionState.CONNECTED
-                } else {
-                    gatt?.let { close(it) }
-                    _connectionState.value = ConnectionState.DISCONNECTED
-                }
+            val wanted = generation
+            var elapsed = 0L
+            // Solo se reintentan los fallos rápidos (error 133); si agotó el tiempo, no está.
+            val ok = withBackoff(
+                shouldRetry = {
+                    generation == wanted && elapsed < TIMEOUT_MS && adapter()?.isEnabled == true
+                },
+            ) {
+                val start = SystemClock.elapsedRealtime()
+                attemptConnect().also { elapsed = SystemClock.elapsedRealtime() - start }
             }
             log("[BLE] $mac ${if (ok) "conectado" else "no se pudo conectar"}")
             ok
         }
     }
 
+    private suspend fun attemptConnect(): Boolean {
+        _connectionState.value = ConnectionState.CONNECTING
+        var ok = false
+        try {
+            ok = openGatt() && gatt != null
+        } finally {
+            if (ok) {
+                _connectionState.value = ConnectionState.CONNECTED
+            } else {
+                // Sin soltar y cerrar, Android acumula conexiones y todo empieza a fallar.
+                gatt?.let {
+                    it.disconnect()
+                    close(it)
+                }
+                _connectionState.value = ConnectionState.DISCONNECTED
+            }
+        }
+        return ok
+    }
+
+    private fun adapter() = context.getSystemService(BluetoothManager::class.java)?.adapter
+
     private suspend fun openGatt(): Boolean {
-        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+        val adapter = adapter()
         if (adapter == null || !adapter.isEnabled) {
             log("Bluetooth apagado")
             return false
@@ -204,7 +228,16 @@ class BleBulbTransport(
             seq = (seq + 1) and 0xFF
             val frame = build(seq)
             log("[BLE] $mac TX ${if (secret) "(datos del Wi-Fi ocultos)" else frame.toHex()}")
-            if (!await { writeFrame(g, c, frame) }) throw IOException("Falló el envío a $mac")
+            var elapsed = 0L
+            val sent = withBackoff(
+                firstDelayMs = 100,
+                shouldRetry = { gatt === g && elapsed < TIMEOUT_MS },
+            ) {
+                val start = SystemClock.elapsedRealtime()
+                await { writeFrame(g, c, frame) }
+                    .also { elapsed = SystemClock.elapsedRealtime() - start }
+            }
+            if (!sent) throw IOException("Falló el envío a $mac")
         }
     }
 
@@ -244,6 +277,7 @@ class BleBulbTransport(
     }
 
     override fun disconnect() {
+        generation++
         gatt?.let {
             it.disconnect()
             close(it)

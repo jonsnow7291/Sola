@@ -1,6 +1,10 @@
 package com.sola.lights.ui
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.sola.lights.data.BulbConfig
@@ -92,6 +96,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var discoveryJob: Job? = null
     private var lastDiscovery = 0L
     private var keepAliveJob: Job? = null
+    private val connectivity = app.getSystemService(ConnectivityManager::class.java)
+    private var networkWatch: ConnectivityManager.NetworkCallback? = null
     private var setupJob: Job? = null
     private var setup: WifiSetup? = null
     private var setupBle: BleBulbTransport? = null
@@ -147,6 +153,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onForeground() {
         refreshModes()
         if (keepAliveJob?.isActive == true) return
+        watchWifi()
         keepAliveJob = viewModelScope.launch {
             state.first { it.loaded }
             // Conecta con las IP guardadas sin esperar a la búsqueda.
@@ -161,7 +168,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onBackground() {
         keepAliveJob?.cancel()
         keepAliveJob = null
+        networkWatch?.let(connectivity::unregisterNetworkCallback)
+        networkWatch = null
         transports.values.forEach { it.disconnect() }
+    }
+
+    /** Al volver el Wi-Fi no se espera al siguiente ciclo para regresar a la red local. */
+    private fun watchWifi() {
+        if (networkWatch != null) return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                viewModelScope.launch {
+                    state.first { it.loaded }
+                    discover(force = true)
+                    _state.value.bulbs.forEach { keepAlive(it) }
+                }
+            }
+        }
+        val wifi = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            // Sirve también un Wi-Fi sin salida a internet.
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        connectivity.registerNetworkCallback(wifi, callback)
+        networkWatch = callback
     }
 
     private fun keepAlive(bulb: BulbUi) {
@@ -518,6 +548,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        networkWatch?.let(connectivity::unregisterNetworkCallback)
+        networkWatch = null
         setupBle?.disconnect()
         transports.values.forEach { it.disconnect() }
     }

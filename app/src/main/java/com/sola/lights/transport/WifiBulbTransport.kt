@@ -43,7 +43,8 @@ class WifiBulbTransport(
     override suspend fun connect(): Boolean {
         _connectionState.value = ConnectionState.CONNECTING
         return try {
-            queryState()
+            // Espera corta: si no responde pronto por la red, se usa Bluetooth.
+            exchange(null, timeout = PROBE_MS)
             true
         } catch (e: IOException) {
             log("[TCP] $host: ${e.message}")
@@ -56,13 +57,17 @@ class WifiBulbTransport(
      * Tarda unas décimas en aplicar una orden y mientras tanto responde lo anterior:
      * si se espera [expectOn], se vuelve a preguntar antes de dar el estado por bueno.
      */
-    private suspend fun exchange(command: ByteArray?, expectOn: Boolean? = null): BulbState = withContext(Dispatchers.IO) {
+    private suspend fun exchange(
+        command: ByteArray?,
+        expectOn: Boolean? = null,
+        timeout: Int = TIMEOUT_MS,
+    ): BulbState = withContext(Dispatchers.IO) {
         lock.withLock {
             try {
                 Socket().use { s ->
                     socket = s
-                    s.connect(InetSocketAddress(host, port), TIMEOUT_MS)
-                    s.soTimeout = TIMEOUT_MS
+                    s.connect(InetSocketAddress(host, port), timeout)
+                    s.soTimeout = timeout
                     val out = s.getOutputStream()
                     if (command != null) {
                         log("[TCP] $host TX ${command.toHex()}")
@@ -145,6 +150,7 @@ class WifiBulbTransport(
 
     private companion object {
         const val TIMEOUT_MS = 2_000
+        const val PROBE_MS = 1_300
         const val SETTLE_MS = 300L
         const val RETRIES = 5
         const val PREVIEW_MS = 40L
