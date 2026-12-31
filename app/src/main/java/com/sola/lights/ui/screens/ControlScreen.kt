@@ -1,5 +1,7 @@
 package com.sola.lights.ui.screens
 
+import com.sola.lights.protocol.ZenggePacketCodec
+import com.sola.lights.ui.theme.intensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -115,11 +117,16 @@ fun ControlScreen(
         dragging = false
         onTone(mac, current(), true)
     }
-    val shown = if (isOn) current().uiColor() else MaterialTheme.colorScheme.surfaceContainerHighest
+    val shown = ambientColor(
+        if (isOn) current().uiColor() else MaterialTheme.colorScheme.surfaceContainerHighest,
+    )
+    val strength = ambientAlpha(
+        if (isOn) ZenggePacketCodec.stateOf(current()).intensity() else 0f,
+    )
 
     Column(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(shown.copy(alpha = 0.22f), Color.Transparent), endY = 900f))
+            .background(Brush.verticalGradient(listOf(shown.copy(alpha = 0.08f + 0.26f * strength), Color.Transparent), endY = 900f))
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -137,24 +144,39 @@ fun ControlScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            FilledIconButton(
-                onClick = { haptics.click(); onPower(mac, !isOn) },
-                modifier = Modifier.size(72.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = shown),
-            ) {
-                Icon(
-                    Icons.Rounded.PowerSettingsNew,
-                    contentDescription = if (isOn) "Apagar" else "Encender",
-                    Modifier.size(36.dp),
-                    tint = if (isOn) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+            // El halo crece en intensidad junto con la luz del cuarto.
+            Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.radialGradient(
+                            listOf(shown.copy(alpha = 0.60f * strength), Color.Transparent),
+                        ),
+                    ),
                 )
+                FilledIconButton(
+                    onClick = { haptics.toggle(!isOn); onPower(mac, !isOn) },
+                    modifier = Modifier.size(72.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = shown),
+                ) {
+                    Icon(
+                        Icons.Rounded.PowerSettingsNew,
+                        contentDescription = if (isOn) "Apagar" else "Encender",
+                        Modifier.size(36.dp),
+                        tint = if (isOn) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             // Temperatura y color están siempre a la vista: manda el último que se toca.
             Temperature(
                 warmth,
                 active = whiteMode,
-                onChange = { warmth = it; whiteMode = true; drag() },
+                onChange = {
+                    if (reachedEnd(warmth, it, 0f, 1f)) haptics.limit()
+                    warmth = it
+                    whiteMode = true
+                    drag()
+                },
                 onDone = ::drop,
             )
 
@@ -171,9 +193,7 @@ fun ControlScreen(
                 Slider(
                     level,
                     {
-                        // Un toque solo al entrar en el mínimo o el máximo.
-                        val reached = (it <= 0.01f && level > 0.01f) || (it >= 1f && level < 1f)
-                        if (reached) haptics.limit()
+                        if (reachedEnd(level, it, 0.01f, 1f)) haptics.limit()
                         level = it
                         drag()
                     },
@@ -184,12 +204,17 @@ fun ControlScreen(
                 Text("${(level * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
             }
 
-            Favorites(state.favorites, onUse = { haptics.click(); onTone(mac, it, true) }, onRemoveFavorite, onPinFavorite) {
+            Favorites(state.favorites, onUse = { haptics.click(); onTone(mac, it, true) }, onRemoveFavorite, { haptics.pin(); onPinFavorite(it) }) {
+                haptics.pin()
                 onSaveFavorite(current())
             }
         }
     }
 }
+
+/** true solo al entrar en un extremo, no mientras se sigue en él. */
+internal fun reachedEnd(before: Float, after: Float, min: Float, max: Float) =
+    (after <= min && before > min) || (after >= max && before < max)
 
 private const val WARM_KELVIN = 2700
 private const val COLD_KELVIN = 6500

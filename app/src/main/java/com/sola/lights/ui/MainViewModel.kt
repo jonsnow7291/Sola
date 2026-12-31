@@ -77,6 +77,8 @@ data class UiState(
     val bulbs: List<BulbUi> = emptyList(),
     val favorites: List<Tone> = emptyList(),
     val modes: List<Mode> = emptyList(),
+    /** El último modo tocado en la app. */
+    val lastMode: String? = null,
     val sleepAt: Long = 0,
     val wake: WakePlan? = null,
     /** Android permite modos propios y todavía no se han creado. */
@@ -361,7 +363,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- escenas, temporizador y modos de Android
 
-    fun applyMode(mode: Mode) = setTone(null, mode.light(), final = true)
+    fun applyMode(mode: Mode) {
+        _state.update { it.copy(lastMode = mode.id) }
+        setTone(null, mode.light(), final = true)
+    }
 
     fun dimForNight() {
         val night = _state.value.modes.find { it.id == LightScene.NIGHT.name }

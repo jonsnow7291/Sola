@@ -39,9 +39,22 @@ data class SolaData(
     val group: GroupState? = null,
 ) {
     companion object {
-        const val SCHEMA = 2
+        const val SCHEMA = 3
     }
 }
+
+/** Lleva datos de cualquier formato anterior al actual. */
+fun SolaData.upgrade(): SolaData = toSchema2().toSchema3()
+
+private val OLD_NAMES = mapOf("WORK" to "Día", "SUNSET" to "Atardecer", "NIGHT" to "Noche")
+
+/** Nombres más humanos, solo donde el usuario no puso el suyo. */
+private fun SolaData.toSchema3(): SolaData = copy(
+    schema = 3,
+    modes = modes.map { mode ->
+        if (mode.name != OLD_NAMES[mode.id]) mode else mode.copy(name = mode.builtin!!.label)
+    },
+)
 
 /** Pasa las escenas del formato 1 a los modos. */
 fun SolaData.toSchema2(): SolaData = copy(

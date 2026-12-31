@@ -44,4 +44,9 @@ fun BulbState?.uiColor(): Color {
     return androidx.compose.ui.graphics.lerp(ColdWhite, WarmWhite, warmWhite / white.toFloat())
 }
 
+/** Cuánto alumbra, de 0 a 1: el ambiente de la pantalla sigue al brillo real. */
+fun BulbState?.intensity(): Float =
+    if (this == null) 0.6f
+    else (maxOf(r, g, b, warmWhite + coldWhite) / 255f).coerceIn(0f, 1f)
+
 fun Tone.uiColor(): Color = ZenggePacketCodec.stateOf(this).uiColor()

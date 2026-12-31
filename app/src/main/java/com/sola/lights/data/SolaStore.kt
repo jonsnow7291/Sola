@@ -53,7 +53,7 @@ private class LegacyMigration(private val context: Context) : DataMigration<Sola
 private object ModesMigration : DataMigration<SolaData> {
     override suspend fun shouldMigrate(currentData: SolaData) = currentData.schema < SolaData.SCHEMA
 
-    override suspend fun migrate(currentData: SolaData) = currentData.toSchema2()
+    override suspend fun migrate(currentData: SolaData) = currentData.upgrade()
 
     override suspend fun cleanUp() = Unit
 }

@@ -34,22 +34,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sola.lights.data.Mode
+import com.sola.lights.data.feel
 import com.sola.lights.scenes.ModeIcons
 import com.sola.lights.ui.theme.uiColor
 
 private val SHAPE = RoundedCornerShape(24.dp)
 
 /** Los modos en dos columnas, y al final la tarjeta para crear otro. */
-fun LazyListScope.modeCards(modes: List<Mode>, onApply: (Mode) -> Unit, onEdit: (String?) -> Unit) {
-    item { Text("Modos", style = MaterialTheme.typography.titleMedium) }
+fun LazyListScope.modeCards(
+    modes: List<Mode>,
+    active: String?,
+    suggested: String?,
+    onApply: (Mode) -> Unit,
+    onEdit: (String?) -> Unit,
+) {
     // null es la tarjeta de "Nuevo modo".
     val cells: List<Mode?> = if (modes.size < Mode.MAX) modes + null else modes
     items(cells.chunked(2)) { pair ->
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             pair.forEach { mode ->
-                val modifier = Modifier.weight(1f).height(132.dp).clip(SHAPE)
+                val modifier = Modifier.weight(1f).height(144.dp).clip(SHAPE)
                 if (mode == null) NewModeCard(modifier) { onEdit(null) }
-                else ModeCard(mode, modifier, onApply = { onApply(mode) }, onEdit = { onEdit(mode.id) })
+                else ModeCard(
+                    mode,
+                    active = mode.id == active,
+                    suggested = mode.id == suggested,
+                    modifier,
+                    onApply = { onApply(mode) },
+                    onEdit = { onEdit(mode.id) },
+                )
             }
             if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
@@ -58,7 +71,14 @@ fun LazyListScope.modeCards(modes: List<Mode>, onApply: (Mode) -> Unit, onEdit: 
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ModeCard(mode: Mode, modifier: Modifier, onApply: () -> Unit, onEdit: () -> Unit) {
+private fun ModeCard(
+    mode: Mode,
+    active: Boolean,
+    suggested: Boolean,
+    modifier: Modifier,
+    onApply: () -> Unit,
+    onEdit: () -> Unit,
+) {
     val haptics = rememberHaptics()
     val light = mode.light()
     val color = light.uiColor()
@@ -67,7 +87,12 @@ private fun ModeCard(mode: Mode, modifier: Modifier, onApply: () -> Unit, onEdit
         modifier
             .background(surface)
             .background(Brush.linearGradient(listOf(color.copy(alpha = 0.30f), surface.copy(alpha = 0f))))
-            .border(1.dp, color.copy(alpha = 0.35f), SHAPE)
+            // El marco fuerte sigue al modo en el que están las luces.
+            .border(
+                if (active) 3.dp else 1.dp,
+                if (active) color else color.copy(alpha = 0.25f),
+                SHAPE,
+            )
             .combinedClickable(onClick = { haptics.click(); onApply() }, onLongClick = onEdit),
     ) {
         // Imagen grande de fondo, del color de la luz.
@@ -81,6 +106,13 @@ private fun ModeCard(mode: Mode, modifier: Modifier, onApply: () -> Unit, onEdit
             Icon(Icons.Rounded.MoreVert, contentDescription = "Editar ${mode.name}")
         }
         Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            if (active || suggested) {
+                Text(
+                    if (active) "Activo" else "Para ahora",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             Text(
                 mode.name,
                 style = MaterialTheme.typography.titleMedium,
@@ -89,7 +121,7 @@ private fun ModeCard(mode: Mode, modifier: Modifier, onApply: () -> Unit, onEdit
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                describe(light),
+                feel(mode.light()),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

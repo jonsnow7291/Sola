@@ -62,6 +62,7 @@ fun ModeEditor(
     var lightChanged by rememberSaveable { mutableStateOf(mode == null) }
     var recommended by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
 
     if (confirmDelete && mode != null) {
         Confirm(
@@ -122,7 +123,11 @@ fun ModeEditor(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Icon(Icons.Rounded.WbSunny, contentDescription = "Brillo")
-                Slider(level, { level = it; lightChanged = true }, Modifier.weight(1f), valueRange = 0.01f..1f)
+                Slider(level, {
+                    if (reachedEnd(level, it, 0.01f, 1f)) haptics.limit()
+                    level = it
+                    lightChanged = true
+                }, Modifier.weight(1f), valueRange = 0.01f..1f)
                 Text("${(level * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
             }
             OutlinedButton(onClick = { onTry(current()) }, Modifier.fillMaxWidth()) {
@@ -130,6 +135,7 @@ fun ModeEditor(
             }
             Button(
                 onClick = {
+                    haptics.pin()
                     val light = when {
                         recommended && !lightChanged -> null
                         lightChanged -> current()
@@ -197,13 +203,4 @@ private fun hsvOf(tone: Tone): FloatArray {
     if (tone is Tone.Rgb) android.graphics.Color.RGBToHSV(tone.r, tone.g, tone.b, hsv)
     hsv[2] = hsv[2].coerceAtLeast(0.01f)
     return hsv
-}
-
-/** Texto corto de una luz, para las listas. */
-fun describe(tone: Tone): String = when (tone) {
-    is Tone.White -> {
-        val kelvin = (2700 + (100 - tone.warmth) * 38) / 100 * 100
-        "Blanco $kelvin K · ${tone.brightness} %"
-    }
-    is Tone.Rgb -> "Color · ${(maxOf(tone.r, tone.g, tone.b) * 100 / 255).coerceAtLeast(1)} %"
 }

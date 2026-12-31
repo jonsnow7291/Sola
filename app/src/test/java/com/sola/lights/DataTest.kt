@@ -4,7 +4,7 @@ import com.sola.lights.data.Backup
 import com.sola.lights.data.BulbConfig
 import com.sola.lights.data.DEFAULT_MODES
 import com.sola.lights.data.Mode
-import com.sola.lights.data.toSchema2
+import com.sola.lights.data.upgrade
 import com.sola.lights.data.DEFAULT_FAVORITES
 import com.sola.lights.data.SolaData
 import com.sola.lights.data.SolaJson
@@ -18,10 +18,10 @@ import org.junit.Test
 
 class DataTest {
     private val data = SolaData(
-        schema = 2,
+        schema = 3,
         bulbs = listOf(BulbConfig("AA:BB:CC:DD:EE:01", "Sala", "192.168.1.5", TransportMode.BLE)),
         favorites = listOf(Tone.Rgb(1, 2, 3)),
-        modes = listOf(Mode("NIGHT", "Noche", "moon", Tone.White(100, 3)), Mode("x", "Siesta", "leaf")),
+        modes = listOf(Mode("NIGHT", "Descanso", "moon", Tone.White(100, 3)), Mode("x", "Siesta", "leaf")),
         wake = WakeData(6, 30, true),
     )
 
@@ -32,7 +32,7 @@ class DataTest {
             "scene_NIGHT" to "w,100,3",
             "wake" to "6,30,1",
         )
-        val migrated = fromLegacy(old).toSchema2()
+        val migrated = fromLegacy(old).upgrade()
         assertEquals(data.bulbs, migrated.bulbs)
         assertEquals(data.favorites, migrated.favorites)
         assertEquals(data.wake, migrated.wake)
@@ -54,7 +54,7 @@ class DataTest {
     }
 
     @Test fun backupRoundTrip() =
-        assertEquals(data, Backup.decode(Backup.of(data).encode()).applyTo(SolaData(schema = 2)))
+        assertEquals(data, Backup.decode(Backup.of(data).encode()).applyTo(SolaData(schema = 3)))
 
     @Test fun toleratesFieldsAndValuesFromOtherVersions() {
         val json = """{"schema":1,"nuevo":true,"bulbs":[{"mac":"a","name":"b","mode":"ZIGBEE"}]}"""

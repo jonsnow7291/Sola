@@ -1,5 +1,6 @@
 package com.sola.lights.ui.screens
 
+import com.sola.lights.ui.theme.intensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,7 +30,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import com.sola.lights.data.activeModeId
+import com.sola.lights.data.suggestedModeId
+import java.time.LocalTime
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -45,9 +58,30 @@ import com.sola.lights.ui.BulbUi
 import com.sola.lights.ui.UiState
 import com.sola.lights.ui.theme.uiColor
 
+/** Las dos pestañas del inicio. */
+enum class HomeTab(val label: String, val icon: ImageVector) {
+    LIGHTS("Luces", Icons.Rounded.Lightbulb),
+    MODES("Modos", Icons.Rounded.AutoAwesome),
+}
+
+@Composable
+fun HomeBar(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        HomeTab.entries.forEach { tab ->
+            NavigationBarItem(
+                selected = tab == selected,
+                onClick = { onSelect(tab) },
+                icon = { Icon(tab.icon, contentDescription = null) },
+                label = { Text(tab.label) },
+            )
+        }
+    }
+}
+
 @Composable
 fun HomeScreen(
     state: UiState,
+    tab: HomeTab,
     onOpen: (String?) -> Unit,
     onPower: (String?, Boolean) -> Unit,
     onAdd: () -> Unit,
@@ -56,8 +90,20 @@ fun HomeScreen(
     onEditMode: (String?) -> Unit,
     night: @Composable () -> Unit,
 ) {
+    // La sugerencia cambia con la hora aunque no se toque nada.
+    val hour by produceState(LocalTime.now()) {
+        while (true) {
+            delay(60_000)
+            value = LocalTime.now()
+        }
+    }
+    val suggested = suggestedModeId(hour, state.modes)
+    val active = activeModeId(state.modes, state.bulbs.filter { it.isOn }.map { it.light }, state.lastMode)
+    // Cada pestaña recuerda hasta dónde se había bajado.
+    val lists = HomeTab.entries.map { rememberLazyListState() }
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = lists[tab.ordinal],
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -75,25 +121,28 @@ fun HomeScreen(
                 IconButton(onClick = onConfig) {
                     Icon(Icons.Rounded.Settings, contentDescription = "Configuración")
                 }
-                FilledTonalIconButton(onClick = onAdd) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Agregar bombillo")
+                // El + crea lo que se esté viendo.
+                val modes = tab == HomeTab.MODES
+                FilledTonalIconButton(onClick = { if (modes) onEditMode(null) else onAdd() }) {
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = if (modes) "Nuevo modo" else "Agregar bombillo",
+                    )
                 }
             }
         }
         if (state.loaded && state.bulbs.isEmpty()) {
             item { EmptyHome(onAdd) }
-        }
-        if (state.bulbs.isNotEmpty()) {
+        } else if (tab == HomeTab.MODES) {
             item { night() }
-        }
-        if (state.bulbs.size > 1) {
-            item { AllLights(state.bulbs, onOpen, onPower) }
-        }
-        items(state.bulbs, key = { it.config.mac }) { bulb ->
-            BulbCard(bulb, onOpen = { onOpen(bulb.config.mac) }) { onPower(bulb.config.mac, it) }
-        }
-        if (state.bulbs.isNotEmpty()) {
-            modeCards(state.modes, onApplyMode, onEditMode)
+            modeCards(state.modes, active, suggested, onApplyMode, onEditMode)
+        } else {
+            if (state.bulbs.size > 1) {
+                item { AllLights(state.bulbs, onOpen, onPower) }
+            }
+            items(state.bulbs, key = { it.config.mac }) { bulb ->
+                BulbCard(bulb, onOpen = { onOpen(bulb.config.mac) }) { onPower(bulb.config.mac, it) }
+            }
         }
     }
 }
@@ -138,7 +187,7 @@ private fun AllLights(bulbs: List<BulbUi>, onOpen: (String?) -> Unit, onPower: (
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        FilledTonalIconButton(onClick = { haptics.click(); onPower(null, on == 0) }) {
+        FilledTonalIconButton(onClick = { haptics.toggle(on == 0); onPower(null, on == 0) }) {
             Icon(
                 Icons.Rounded.PowerSettingsNew,
                 contentDescription = if (on == 0) "Encender todas" else "Apagar todas",
@@ -151,15 +200,18 @@ private fun AllLights(bulbs: List<BulbUi>, onOpen: (String?) -> Unit, onPower: (
 private fun BulbCard(bulb: BulbUi, onOpen: () -> Unit, onPower: (Boolean) -> Unit) {
     val haptics = rememberHaptics()
     val surface = MaterialTheme.colorScheme.surfaceContainer
-    val color = if (bulb.isOn) bulb.light.uiColor() else MaterialTheme.colorScheme.onSurfaceVariant
-    val glow = if (bulb.isOn) color.copy(alpha = 0.28f) else surface
+    val color = ambientColor(
+        if (bulb.isOn) bulb.light.uiColor() else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val strength = ambientAlpha(if (bulb.isOn) 0.10f + 0.30f * bulb.light.intensity() else 0f)
+    val glow = color.copy(alpha = strength)
     Row(
         Modifier.fillMaxWidth()
             .alpha(if (bulb.connection == ConnectionState.DISCONNECTED) 0.6f else 1f)
             .clip(RoundedCornerShape(24.dp))
             .background(surface)
             .background(Brush.horizontalGradient(listOf(glow, surface.copy(alpha = 0f))))
-            .border(1.5.dp, if (bulb.isOn) color.copy(alpha = 0.6f) else surface, RoundedCornerShape(24.dp))
+            .border(1.5.dp, color.copy(alpha = (strength * 2f).coerceAtMost(0.7f)), RoundedCornerShape(24.dp))
             .clickable(onClick = onOpen)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -169,7 +221,7 @@ private fun BulbCard(bulb: BulbUi, onOpen: () -> Unit, onPower: (Boolean) -> Uni
         Text(bulb.config.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Switch(
             checked = bulb.isOn,
-            onCheckedChange = { haptics.click(); onPower(it) },
+            onCheckedChange = { haptics.toggle(it); onPower(it) },
             colors = SwitchDefaults.colors(
                 checkedTrackColor = color,
                 checkedThumbColor = Color(0xFF1C1924),

@@ -68,8 +68,15 @@ fun NightRow(
             text = {
                 Column {
                     TextButton(onClick = { choose(onDimNow) }) { Text("Dejar al mínimo, en cálido") }
-                    TextButton(onClick = { choose { onSleep(15) } }) { Text("Apagar en 15 minutos") }
-                    TextButton(onClick = { choose { onSleep(30) } }) { Text("Apagar en 30 minutos") }
+                    val anyOn = state.bulbs.any { it.isOn }
+                    listOf(15, 30).forEach { minutes ->
+                        TextButton(onClick = { choose { onSleep(minutes) } }, enabled = anyOn) {
+                            Text("Apagar en $minutes minutos")
+                        }
+                    }
+                    if (!anyOn) {
+                        Text("Las luces ya están apagadas.", style = MaterialTheme.typography.labelMedium)
+                    }
                     if (state.sleepAt > System.currentTimeMillis()) {
                         TextButton(onClick = { choose(onCancelSleep) }) { Text("Cancelar el temporizador") }
                     }

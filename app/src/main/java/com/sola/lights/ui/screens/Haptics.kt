@@ -1,5 +1,6 @@
 package com.sola.lights.ui.screens
 
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.Composable
@@ -11,14 +12,28 @@ import androidx.compose.ui.platform.LocalView
  * ajuste de vibración al tocar del teléfono.
  */
 class Haptics(private val view: View) {
-    /** Corta y seca: encender, apagar o aplicar una escena. */
-    fun click() {
-        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+    /** Interruptor: un golpe al encender y otro, distinto, al apagar. */
+    fun toggle(on: Boolean) {
+        perform(
+            when {
+                Build.VERSION.SDK_INT < 34 -> HapticFeedbackConstants.CONTEXT_CLICK
+                on -> HapticFeedbackConstants.TOGGLE_ON
+                else -> HapticFeedbackConstants.TOGGLE_OFF
+            },
+        )
     }
 
-    /** Suave: al llegar al tope de un control. */
-    fun limit() {
-        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    /** Corta y seca: aplicar un modo o una opción. */
+    fun click() = perform(HapticFeedbackConstants.CONTEXT_CLICK)
+
+    /** Fijar algo: guardar un favorito o un modo. */
+    fun pin() = perform(HapticFeedbackConstants.CONFIRM)
+
+    /** Pulso mínimo: al llegar al tope de un control. */
+    fun limit() = perform(HapticFeedbackConstants.CLOCK_TICK)
+
+    private fun perform(effect: Int) {
+        view.performHapticFeedback(effect)
     }
 }
 

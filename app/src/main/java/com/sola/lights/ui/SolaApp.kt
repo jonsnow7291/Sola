@@ -18,7 +18,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sola.lights.ui.screens.AddBulbScreen
 import com.sola.lights.ui.screens.ControlScreen
 import com.sola.lights.ui.screens.ConfigScreen
+import com.sola.lights.ui.screens.HomeBar
 import com.sola.lights.ui.screens.HomeScreen
+import com.sola.lights.ui.screens.HomeTab
 import com.sola.lights.ui.screens.ModeEditor
 import com.sola.lights.ui.screens.NightRow
 import com.sola.lights.ui.screens.SettingsScreen
@@ -43,7 +45,9 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
         if (screen == "add" || screen == "wifi" || screen == "settings") viewModel.closeSetup()
         stack = stack.substringBeforeLast('|', HOME)
     }
+    var tab by rememberSaveable { mutableStateOf(HomeTab.LIGHTS) }
     BackHandler(enabled = screen != HOME, onBack = ::back)
+    BackHandler(enabled = screen == HOME && tab != HomeTab.LIGHTS) { tab = HomeTab.LIGHTS }
 
     LaunchedEffect(state.notice) {
         state.notice?.let {
@@ -52,7 +56,12 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
         }
     }
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { insets ->
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (screen == HOME && state.bulbs.isNotEmpty()) HomeBar(tab) { tab = it }
+        },
+    ) { insets ->
         Box(Modifier.padding(insets)) {
             when (screen) {
                 "control" -> ControlScreen(
@@ -98,6 +107,7 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
                 "add", "wifi" -> AddBulbScreen(state, viewModel, wifiFor = arg, onClose = ::back)
                 else -> HomeScreen(
                     state,
+                    tab,
                     onOpen = { go("control/${it ?: ALL}") },
                     onPower = viewModel::setPower,
                     onAdd = {

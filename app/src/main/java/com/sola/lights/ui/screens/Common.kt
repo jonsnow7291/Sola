@@ -1,5 +1,8 @@
 package com.sola.lights.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
@@ -78,7 +81,18 @@ fun LinkStatus(bulb: BulbUi) {
     }
 }
 
-/** El bombillo en un círculo, con una insignia discreta de cómo está conectado. */
+/** Transición corta: suaviza el arrastre sin que se sienta atrasada. */
+@Composable
+fun ambientColor(target: Color): Color =
+    animateColorAsState(target, tween(AMBIENT_MS), label = "color").value
+
+@Composable
+fun ambientAlpha(target: Float): Float =
+    animateFloatAsState(target, tween(AMBIENT_MS), label = "alpha").value
+
+private const val AMBIENT_MS = 220
+
+/** El bombillo en un círculo; la insignia aparece solo si no está conectado. */
 @Composable
 fun BulbIcon(bulb: BulbUi, color: Color) {
     val (badge, text) = linkInfo(bulb)
@@ -89,7 +103,7 @@ fun BulbIcon(bulb: BulbUi, color: Color) {
         ) {
             Icon(Icons.Rounded.Lightbulb, contentDescription = null, Modifier.size(28.dp), tint = color)
         }
-        Box(
+        if (bulb.connection != ConnectionState.CONNECTED) Box(
             Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,

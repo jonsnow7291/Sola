@@ -22,7 +22,7 @@ data class Backup(
         scenes = scenes,
         modes = modes ?: DEFAULT_MODES,
         wake = wake,
-    ).toSchema2()
+    ).upgrade()
 
     fun encode(): String = SolaJson.encodeToString(serializer(), this)
 

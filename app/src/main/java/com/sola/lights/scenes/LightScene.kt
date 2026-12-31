@@ -10,10 +10,10 @@ import java.time.LocalTime
  * Los nombres del enum identifican los Modos de Android ya creados: no renombrarlos.
  */
 enum class LightScene(val label: String) {
-    WORK("Día"),
+    WORK("Enfoque"),
     READING("Lectura"),
-    SUNSET("Atardecer"),
-    NIGHT("Noche"),
+    SUNSET("Calma"),
+    NIGHT("Descanso"),
     NIGHT_VISIT("Visita nocturna"),
     CINEMA("Cine");
 
