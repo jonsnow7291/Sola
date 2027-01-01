@@ -1,5 +1,9 @@
 package com.sola.lights.ui.screens
 
+import com.sola.lights.data.feel
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.border
 import com.sola.lights.data.BulbConfig
 import com.sola.lights.data.byRoom
 import com.sola.lights.data.zones
@@ -136,6 +140,7 @@ fun HomeScreen(
     onEditMode: (String?) -> Unit,
     onReorderBulbs: (List<String>) -> Unit,
     onReorderModes: (List<String>) -> Unit,
+    onZone: (String?) -> Unit,
     night: @Composable () -> Unit,
 ) {
     // La sugerencia cambia con la hora aunque no se toque nada.
@@ -155,6 +160,7 @@ fun HomeScreen(
     // Si la habitación elegida desaparece, se vuelve a "Todo".
     val zone = chosenZone?.takeIf { showZones(configs) && it in zones(configs) }
     val reorder = rememberReorder(grid)
+    LaunchedEffect(zone) { onZone(zone) }
 
     // Mientras se arrastra, y hasta que quede guardado, manda el orden de la pantalla.
     var order by remember { mutableStateOf<List<String>?>(null) }
@@ -343,12 +349,22 @@ private fun BulbCard(bulb: BulbUi, onOpen: () -> Unit, onPower: (Boolean) -> Uni
     )
     val strength = ambientAlpha(if (bulb.isOn) 0.10f + 0.30f * bulb.light.intensity() else 0f)
     val glow = color.copy(alpha = strength)
+    // Apagada, recuerda con qué luz va a volver: el bombillo la sigue informando.
+    val memory = bulb.light?.takeIf { !bulb.isOn }?.let { it to it.uiColor() }
     Row(
         Modifier.fillMaxWidth()
             .alpha(if (bulb.connection == ConnectionState.DISCONNECTED) 0.6f else 1f)
             .clip(RoundedCornerShape(24.dp))
             .background(surface)
             .background(Brush.horizontalGradient(listOf(glow, surface.copy(alpha = 0f))))
+            .then(
+                if (bulb.isOn) Modifier
+                else Modifier.border(
+                    1.dp,
+                    memory?.second?.copy(alpha = 0.3f) ?: MaterialTheme.colorScheme.outlineVariant,
+                    RoundedCornerShape(24.dp),
+                ),
+            )
             .clickable(onClick = onOpen)
             .padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -361,11 +377,23 @@ private fun BulbCard(bulb: BulbUi, onOpen: () -> Unit, onPower: (Boolean) -> Uni
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            Text(
-                bulbSummary(bulb),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                memory?.let { (light, dot) ->
+                    Box(
+                        Modifier.size(6.dp)
+                            .background(dot, CircleShape)
+                            .semantics { contentDescription = "Encenderá ${feel(light).lowercase()}" },
+                    )
+                }
+                Text(
+                    bulbSummary(bulb),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Switch(
             checked = bulb.isOn,

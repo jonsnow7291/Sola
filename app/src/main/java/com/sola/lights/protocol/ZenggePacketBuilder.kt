@@ -27,6 +27,27 @@ object ZenggePacketBuilder {
 
     private const val FADE_CENTIS = 180
 
+    /**
+     * Patrón propio del bombillo: desliza entre los dos colores de la vela, unos 5 s
+     * por tramo. La trama tiene 16 huecos de color; los libres llevan 01 02 03.
+     */
+    fun candle(): ByteArray {
+        val slots = IntArray(PATTERN_SLOTS * 4)
+        for (i in 0 until PATTERN_SLOTS) {
+            val color = CANDLE.getOrNull(i) ?: UNUSED
+            color.copyInto(slots, i * 4)
+        }
+        return withChecksum(0x51, *slots, CANDLE_SPEED, GRADUAL, 0xFF, 0x0F)
+    }
+
+    /** Rojo, verde y azul de los dos extremos. */
+    val CANDLE = listOf(intArrayOf(255, 110, 20), intArrayOf(180, 70, 8))
+
+    private val UNUSED = intArrayOf(1, 2, 3)
+    private const val PATTERN_SLOTS = 16
+    private const val CANDLE_SPEED = 10
+    private const val GRADUAL = 0x3A
+
     fun color(r: Int, g: Int, b: Int) =
         withChecksum(0x31, r.byte(), g.byte(), b.byte(), 0, 0, 0xF0, 0x0F)
 

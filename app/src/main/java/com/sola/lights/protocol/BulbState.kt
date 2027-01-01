@@ -7,6 +7,8 @@ data class BulbState(
     val b: Int,
     val warmWhite: Int,
     val coldWhite: Int,
+    /** Está corriendo un patrón propio (la vela): el color cambia solo. */
+    val pattern: Boolean = false,
 ) {
     companion object {
         private val JSON_PAYLOAD = Regex("\"payload\"\\s*:\\s*\"([0-9A-Fa-f]+)\"")
@@ -15,7 +17,7 @@ data class BulbState(
         fun parse(data: ByteArray): BulbState? {
             if (data.size < 14 || data[0] != 0x81.toByte()) return null
             fun at(i: Int) = data[i].toInt() and 0xFF
-            return BulbState(at(2) == 0x23, at(6), at(7), at(8), at(9), at(11))
+            return BulbState(at(2) == 0x23, at(6), at(7), at(8), at(9), at(11), at(3) == 0x60)
         }
 
         /** Notificación BLE: cabecera binaria + JSON con el payload en hexadecimal. */

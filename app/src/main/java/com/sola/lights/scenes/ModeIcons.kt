@@ -11,6 +11,7 @@ object ModeIcons {
         "moon" to R.drawable.mode_moon,
         "steps" to R.drawable.mode_steps,
         "clapper" to R.drawable.mode_clapper,
+        "candle" to R.drawable.mode_candle,
         "coffee" to R.drawable.mode_coffee,
         "lamp" to R.drawable.mode_lamp,
         "heart" to R.drawable.mode_heart,

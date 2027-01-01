@@ -18,7 +18,7 @@ import org.junit.Test
 
 class DataTest {
     private val data = SolaData(
-        schema = 3,
+        schema = 4,
         bulbs = listOf(BulbConfig("AA:BB:CC:DD:EE:01", "Sala", "192.168.1.5", TransportMode.BLE)),
         favorites = listOf(Tone.Rgb(1, 2, 3)),
         modes = listOf(Mode("NIGHT", "Descanso", "moon", Tone.White(100, 3)), Mode("x", "Siesta", "leaf")),
@@ -54,7 +54,7 @@ class DataTest {
     }
 
     @Test fun backupRoundTrip() =
-        assertEquals(data, Backup.decode(Backup.of(data).encode()).applyTo(SolaData(schema = 3)))
+        assertEquals(data, Backup.decode(Backup.of(data).encode()).applyTo(SolaData(schema = 4)))
 
     @Test fun toleratesFieldsAndValuesFromOtherVersions() {
         val json = """{"schema":1,"nuevo":true,"bulbs":[{"mac":"a","name":"b","mode":"ZIGBEE"}]}"""

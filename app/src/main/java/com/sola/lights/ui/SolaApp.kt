@@ -1,5 +1,7 @@
 package com.sola.lights.ui
 
+import com.sola.lights.data.VolumeScope
+import androidx.compose.runtime.SideEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -47,6 +49,15 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
         stack = stack.substringBeforeLast('|', HOME)
     }
     var tab by rememberSaveable { mutableStateOf(HomeTab.LIGHTS) }
+    // Los botones de volumen actúan sobre lo que se está viendo.
+    var homeZone by remember { mutableStateOf<String?>(null) }
+    SideEffect {
+        viewModel.volumeScope = when (screen) {
+            "control" -> VolumeScope(mac = arg?.takeIf { it != ALL })
+            HOME -> VolumeScope(zone = homeZone.takeIf { tab == HomeTab.LIGHTS })
+            else -> null
+        }
+    }
     BackHandler(enabled = screen != HOME, onBack = ::back)
     BackHandler(enabled = screen == HOME && tab != HomeTab.LIGHTS) { tab = HomeTab.LIGHTS }
 
@@ -125,6 +136,7 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
                     onEditMode = { go(if (it == null) "mode" else "mode/$it") },
                     onReorderBulbs = viewModel::reorderBulbs,
                     onReorderModes = viewModel::reorderModes,
+                    onZone = { homeZone = it },
                 ) {
                     NightRow(
                         state,

@@ -54,4 +54,11 @@ class ZenggePacketBuilderTest {
         "3B 24 00 00 00 00 00 00 00 B4 00 00 13",
         Builder.fadeOff().toHex(),
     )
+
+    @Test fun candleFillsTheSixteenSlots() {
+        val frame = Builder.candle()
+        assertEquals(70, frame.size)
+        assertEquals("51 FF 6E 14 00 B4 46 08 00 01 02 03 00", frame.copyOf(13).toHex())
+        assertEquals("0A 3A FF 0F", frame.copyOfRange(65, 69).toHex())
+    }
 }

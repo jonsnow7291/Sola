@@ -119,7 +119,7 @@ fun AddBulbScreen(state: UiState, viewModel: MainViewModel, wifiFor: String?, on
                 else -> {
                     val setup = state.setup
                     if (setup != null && setup.mac == mac) {
-                        WifiStep(setup, viewModel::joinWifi, onRetry = { mac?.let(viewModel::openSetup) }, onClose)
+                        WifiStep(setup, viewModel::joinWifi, viewModel::forgetWifi, onRetry = { mac?.let(viewModel::openSetup) }, onClose)
                     } else if (onWifi) {
                         Text("Ya está en tu Wi-Fi", style = MaterialTheme.typography.titleLarge)
                         Button(onClick = onClose, Modifier.fillMaxWidth()) { Text("Terminar") }

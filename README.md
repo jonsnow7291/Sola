@@ -68,6 +68,20 @@ A cada bombillo se le puede elegir una **habitación** de una lista en sus ajust
 **Luces** los bombillos se agrupan por habitación, con encendido y apagado de cada
 una, y si hay algo que separar aparecen los filtros *Todo · Cuarto · Sala*.
 
+Con la app abierta, los **botones de volumen** suben o bajan en pasos de 10 % el
+brillo de las luces encendidas que se están viendo (un bombillo, una habitación o
+todas). Nunca encienden ni apagan, y con música o en una llamada siguen siendo volumen.
+
+El modo **Vela** usa el patrón propio del bombillo (`51`): oscila entre dos ámbares,
+unos 5 s por tramo, aunque Sola esté cerrada.
+
+La clave de cada red Wi-Fi se pide una sola vez: queda cifrada con el almacén de claves
+de Android, fuera de las copias de seguridad y de la exportación.
+
+**Sacar del Wi-Fi** primero pisa con datos falsos la red y la clave que guarda el
+bombillo (consola UDP 48899) y solo entonces lo restablece. Fuera de una red, el
+bombillo emite la suya sin contraseña.
+
 ## Copia de seguridad
 
 En **Configuración** (el engranaje del inicio), la copia de seguridad exporta o importa un JSON con bombillos,

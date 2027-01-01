@@ -1,5 +1,6 @@
 package com.sola.lights.data
 
+import com.sola.lights.scenes.LightScene
 import com.sola.lights.protocol.Tone
 import com.sola.lights.scenes.WakePlan
 import com.sola.lights.transport.GroupState
@@ -43,12 +44,31 @@ data class SolaData(
     val softOff: Boolean = true,
 ) {
     companion object {
-        const val SCHEMA = 3
+        const val SCHEMA = 4
     }
 }
 
 /** Lleva datos de cualquier formato anterior al actual. */
-fun SolaData.upgrade(): SolaData = toSchema2().toSchema3()
+fun SolaData.upgrade(): SolaData {
+    var data = this
+    if (data.schema < 2) data = data.toSchema2()
+    if (data.schema < 3) data = data.toSchema3()
+    if (data.schema < 4) data = data.toSchema4()
+    return data
+}
+
+/**
+ * Una copia importada puede venir en formato viejo. No agrega modos nuevos: lo que
+ * el archivo no traiga es porque no se quería (o se recupera en Configuración).
+ */
+fun SolaData.fromBackup(): SolaData = toSchema2().toSchema3().copy(schema = SolaData.SCHEMA)
+
+/** Llega el modo Vela, sin pasar del máximo. */
+private fun SolaData.toSchema4(): SolaData {
+    val candle = DEFAULT_MODES.single { it.id == LightScene.CANDLE.name }
+    val missing = modes.none { it.id == candle.id } && modes.size < Mode.MAX
+    return copy(schema = 4, modes = if (missing) modes + candle else modes)
+}
 
 private val OLD_NAMES = mapOf("WORK" to "Día", "SUNSET" to "Atardecer", "NIGHT" to "Noche")
 

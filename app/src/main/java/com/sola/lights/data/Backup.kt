@@ -22,7 +22,7 @@ data class Backup(
         scenes = scenes,
         modes = modes ?: DEFAULT_MODES,
         wake = wake,
-    ).upgrade()
+    ).fromBackup()
 
     fun encode(): String = SolaJson.encodeToString(serializer(), this)
 
@@ -67,6 +67,7 @@ data class Backup(
         private fun valid(tone: Tone) = when (tone) {
             is Tone.Rgb -> tone.r in 0..255 && tone.g in 0..255 && tone.b in 0..255
             is Tone.White -> tone.warmth in 0..100 && tone.brightness in 1..100
+            Tone.Candle -> true
         }
     }
 }

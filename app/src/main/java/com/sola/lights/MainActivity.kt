@@ -1,5 +1,9 @@
 package com.sola.lights
 
+import com.sola.lights.ui.VolumeStep
+import android.view.KeyEvent
+import android.view.HapticFeedbackConstants
+import android.media.AudioManager
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -20,6 +24,8 @@ import androidx.activity.viewModels
 import com.sola.lights.ui.MainViewModel
 import com.sola.lights.ui.SolaApp
 import com.sola.lights.ui.theme.SolaTheme
+
+private const val VOLUME_REPEAT_MS = 250L
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -48,8 +54,50 @@ class MainActivity : ComponentActivity() {
         viewModel.onForeground()
     }
 
+    private var holdingVolume = false
+    private var lastVolumeStep = 0L
+
+    /** Con luces encendidas a la vista, el volumen ajusta su brillo. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val step = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> 1
+            KeyEvent.KEYCODE_VOLUME_DOWN -> -1
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_UP) {
+            if (!holdingVolume) return super.dispatchKeyEvent(event)
+            holdingVolume = false
+            viewModel.commitBrightness()
+            return true
+        }
+        // Manteniendo presionado se repite muy rápido: un paso cada cuarto de segundo.
+        if (holdingVolume && event.eventTime - lastVolumeStep < VOLUME_REPEAT_MS) return true
+        if (!holdingVolume && (event.repeatCount > 0 || audioInUse())) {
+            return super.dispatchKeyEvent(event)
+        }
+        val result = viewModel.stepBrightness(step)
+        if (result == VolumeStep.NONE) return holdingVolume || super.dispatchKeyEvent(event)
+        holdingVolume = true
+        lastVolumeStep = event.eventTime
+        window.decorView.performHapticFeedback(
+            if (result == VolumeStep.LIMIT) HapticFeedbackConstants.LONG_PRESS
+            else HapticFeedbackConstants.CLOCK_TICK,
+        )
+        return true
+    }
+
+    /** Con música o en llamada, los botones siguen siendo del volumen. */
+    private fun audioInUse(): Boolean {
+        val audio = getSystemService(AudioManager::class.java) ?: return false
+        return audio.isMusicActive || audio.mode != AudioManager.MODE_NORMAL
+    }
+
     override fun onStop() {
         super.onStop()
+        if (holdingVolume) {
+            holdingVolume = false
+            viewModel.commitBrightness()
+        }
         if (!isChangingConfigurations) viewModel.onBackground()
     }
 

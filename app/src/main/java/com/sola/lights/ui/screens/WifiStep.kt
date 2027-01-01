@@ -37,11 +37,12 @@ import androidx.compose.ui.unit.dp
 import com.sola.lights.transport.WifiNetwork
 import com.sola.lights.ui.SetupUi
 
-/** Elegir la red y escribir la clave. La clave solo vive en memoria. */
+/** Elegir la red y escribir la clave, solo la primera vez: luego ya está guardada. */
 @Composable
 fun WifiStep(
     setup: SetupUi,
-    onJoin: (WifiNetwork, String) -> Unit,
+    onJoin: (WifiNetwork, String?) -> Unit,
+    onForget: (String) -> Unit,
     onRetry: () -> Unit,
     onFinish: () -> Unit,
 ) {
@@ -77,7 +78,21 @@ fun WifiStep(
                 Text(network.ssid)
             }
         }
-        if (selected != null) {
+        val chosen = selected
+        if (chosen != null && chosen.ssid in setup.saved) {
+            Text(
+                "Usaré la clave que ya guardaste.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = { onJoin(chosen, null) },
+                Modifier.fillMaxWidth(),
+                enabled = !setup.busy,
+            ) { Text("Conectar") }
+            TextButton(onClick = { onForget(chosen.ssid) }, enabled = !setup.busy) {
+                Text("Cambiar la clave")
+            }
+        } else if (chosen != null) {
             OutlinedTextField(
                 password,
                 { password = it },

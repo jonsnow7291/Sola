@@ -51,7 +51,7 @@ class HumanTest {
             schema = 2,
             modes = listOf(Mode("WORK", "Día", "sun"), Mode("NIGHT", "Mi noche", "moon")),
         )
-        assertEquals(listOf("Enfoque", "Mi noche"), old.upgrade().modes.map { it.name })
+        assertEquals(listOf("Enfoque", "Mi noche", "Vela"), old.upgrade().modes.map { it.name })
     }
 
     @Test fun describesWhatTheBulbReportsLikeItsTone() {

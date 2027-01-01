@@ -43,6 +43,10 @@ class LightGroup(
         when (tone) {
             is Tone.Rgb -> it.setColor(tone.r, tone.g, tone.b)
             is Tone.White -> it.setWhite(tone.warmth, tone.brightness)
+            Tone.Candle -> {
+                it.turnOn()
+                it.preview(tone)
+            }
         }
     }
 

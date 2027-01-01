@@ -1,5 +1,12 @@
 package com.sola.lights.ui
 
+import com.sola.lights.data.BulbWiper
+import com.sola.lights.data.WifiPasswords
+import com.sola.lights.data.toneOf
+import com.sola.lights.data.nextLevel
+import com.sola.lights.data.level
+import com.sola.lights.data.atLevel
+import com.sola.lights.data.VolumeScope
 import com.sola.lights.transport.SetupProblem
 import android.app.Application
 import androidx.glance.appwidget.updateAll
@@ -75,6 +82,10 @@ data class SetupUi(
     val message: String = "Conectando por Bluetooth…",
     val networks: List<WifiNetwork> = emptyList(),
     val done: Boolean = false,
+    /** Redes cuya clave ya está guardada. */
+    val saved: Set<String> = emptySet(),
+    /** No se pudo borrar la clave: se ofrece sacarlo igual. */
+    val canForce: Boolean = false,
 )
 
 data class UiState(
@@ -99,6 +110,9 @@ data class UiState(
     val notice: String? = null,
 )
 
+/** Qué hizo una pulsación de volumen; con NONE el botón sigue siendo de volumen. */
+enum class VolumeStep { NONE, CHANGED, LIMIT }
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repository = BulbRepository(app)
     private val transports = mutableMapOf<String, SwitchingBulbTransport>()
@@ -109,6 +123,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val confirmed = mutableMapOf<String, Pair<Boolean, BulbState?>>()
     private var scanJob: Job? = null
     private var identifyJob: Job? = null
+    private val passwords by lazy { WifiPasswords(getApplication()) }
     private var discoveryJob: Job? = null
     private var lastDiscovery = 0L
     private var keepAliveJob: Job? = null
@@ -268,6 +283,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     !final -> t.preview(tone)
                     tone is Tone.Rgb -> t.setColor(tone.r, tone.g, tone.b)
                     tone is Tone.White -> t.setWhite(tone.warmth, tone.brightness)
+                    tone is Tone.Candle -> {
+                        t.turnOn()
+                        t.preview(tone)
+                    }
                 }
                 if (final) confirmed[mac] = true to ZenggePacketCodec.stateOf(tone)
             }.join()
@@ -370,6 +389,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             confirmed[target] = on to confirmed[target]?.second
         }
+    }
+
+    // --- botones de volumen
+
+    /** null en las pantallas donde el volumen no toca las luces. */
+    var volumeScope: VolumeScope? = null
+
+    /** Por bombillo: la luz de partida (para no perder color al redondear) y la enviada. */
+    private val volumeTones = mutableMapOf<String, Pair<Tone, Tone>>()
+    private val volumePressed = mutableSetOf<String>()
+
+    /** Sube o baja un paso el brillo de las encendidas. Nunca enciende ni apaga. */
+    fun stepBrightness(step: Int): VolumeStep {
+        val scope = volumeScope ?: return VolumeStep.NONE
+        var result = VolumeStep.NONE
+        _state.value.bulbs
+            .filter { it.isOn && it.connection == ConnectionState.CONNECTED && scope.includes(it.config) }
+            .forEach { bulb ->
+                val light = bulb.light?.takeIf { !it.pattern } ?: return@forEach
+                val mac = bulb.config.mac
+                val (origin, sent) = volumeTones[mac]
+                    ?.takeIf { ZenggePacketCodec.stateOf(it.second) == light.copy(isOn = true) }
+                    ?: toneOf(light).let { it to it }
+                val level = nextLevel(sent.level(), step)
+                if (level == sent.level()) {
+                    if (result == VolumeStep.NONE) result = VolumeStep.LIMIT
+                    return@forEach
+                }
+                val next = origin.atLevel(level)
+                volumeTones[mac] = origin to next
+                volumePressed += mac
+                setTone(mac, next, final = false)
+                result = VolumeStep.CHANGED
+            }
+        return result
+    }
+
+    /** Al soltar el botón se confirma el último valor. */
+    fun commitBrightness() {
+        volumePressed.forEach { mac -> volumeTones[mac]?.let { setTone(mac, it.second, final = true) } }
+        volumePressed.clear()
     }
 
     /** @param final false mientras se arrastra, true al soltar. */
@@ -618,33 +678,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             session.connect()
             updateSetup { it.copy(message = "Buscando redes…") }
             val networks = session.networks()
-            updateSetup { it.copy(message = "Elige tu red de 2,4 GHz", networks = networks) }
+            val saved = networks.map { it.ssid }.filter(passwords::has).toSet()
+            updateSetup { it.copy(message = "Elige tu red de 2,4 GHz", networks = networks, saved = saved) }
         }
     }
 
-    /** Saca el bombillo del Wi-Fi y olvida su IP. */
-    fun resetWifi(mac: String) {
+    /**
+     * Borra la clave que guarda el bombillo, lo saca del Wi-Fi y olvida su IP.
+     * Si no logra borrarla no lo saca, salvo con [force].
+     */
+    fun resetWifi(mac: String, force: Boolean = false) {
         val session = startSession(mac)
         setupStep {
             session.connect()
+            if (!force) {
+                updateSetup { it.copy(message = "Borrando la clave del bombillo…") }
+                val ip = repository.bulbs.first().find { it.mac == mac }?.ip.orEmpty()
+                if (!BulbWiper.wipe(ip, mac)) {
+                    setupBle?.disconnect()
+                    updateSetup {
+                        it.copy(
+                            message = "No pude borrar la clave, así que no lo saqué. " +
+                                "Conecta el teléfono a la misma red del bombillo y vuelve a intentar",
+                            canForce = true,
+                        )
+                    }
+                    return@setupStep
+                }
+            }
             updateSetup { it.copy(message = "Restableciendo…") }
             session.reset()
             setupBle?.disconnect()
             repository.bulbs.first().find { it.mac == mac }?.let { repository.save(it.copy(ip = "")) }
-            updateSetup { it.copy(message = "Listo: salió del Wi-Fi", done = true) }
+            updateSetup { it.copy(
+                    message = if (force) "Salió del Wi-Fi sin borrar la clave"
+                    else "Listo: clave borrada y fuera del Wi-Fi",
+                    done = true,
+                ) }
         }
     }
 
-    fun joinWifi(network: WifiNetwork, password: String) {
+    /** @param typed null para usar la clave guardada de esa red. */
+    fun joinWifi(network: WifiNetwork, typed: String?) {
         val session = setup ?: return
+        val password = typed ?: passwords.get(network.ssid) ?: return forgetWifi(network.ssid)
         setupStep {
             updateSetup { it.copy(message = "Conectando a ${network.ssid}…") }
             val ip = session.join(network, password)
+            // Solo se guarda una clave que ya funcionó.
+            passwords.save(network.ssid, password)
             val mac = _state.value.setup?.mac ?: return@setupStep
             repository.bulbs.first().find { it.mac == mac }?.let { repository.save(it.copy(ip = ip)) }
             setupBle?.disconnect()
             updateSetup { it.copy(message = "Conectado a ${network.ssid}", done = true) }
         }
+    }
+
+    fun forgetWifi(ssid: String) {
+        passwords.forget(ssid)
+        updateSetup { it.copy(saved = it.saved - ssid) }
     }
 
     private fun startSession(mac: String): WifiSetup {

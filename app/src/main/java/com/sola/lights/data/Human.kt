@@ -9,6 +9,7 @@ import kotlin.math.abs
 
 /** Cómo se siente una luz, sin Kelvin ni porcentajes: eso queda para quien edita. */
 fun feel(tone: Tone): String {
+    if (tone is Tone.Candle) return "Cálida y viva"
     val (kind, level) = when (tone) {
         is Tone.White -> when {
             tone.warmth >= 70 -> "Cálida"
@@ -16,6 +17,7 @@ fun feel(tone: Tone): String {
             else -> "Natural"
         } to tone.brightness
         is Tone.Rgb -> "De color" to maxOf(tone.r, tone.g, tone.b) * 100 / 255
+        Tone.Candle -> error("resuelta arriba")
     }
     val strength = when {
         level <= 10 -> "muy tenue"
@@ -28,6 +30,7 @@ fun feel(tone: Tone): String {
 
 /** La misma descripción, a partir de lo que el bombillo dice estar emitiendo. */
 fun feel(state: BulbState): String {
+    if (state.pattern) return feel(Tone.Candle)
     if (state.r + state.g + state.b > 0) return feel(Tone.Rgb(state.r, state.g, state.b))
     val white = state.warmWhite + state.coldWhite
     if (white == 0) return feel(Tone.White(50, 1))
@@ -67,7 +70,9 @@ fun activeModeId(modes: List<Mode>, lights: List<BulbState?>, preferred: String?
 }
 
 /** Con un margen mínimo por el redondeo del bombillo. */
-private fun BulbState.looksLike(other: BulbState) = listOf(
+private fun BulbState.looksLike(other: BulbState) = if (pattern || other.pattern) {
+    pattern == other.pattern
+} else listOf(
     r - other.r,
     g - other.g,
     b - other.b,

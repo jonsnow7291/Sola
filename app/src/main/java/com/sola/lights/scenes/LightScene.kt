@@ -15,7 +15,8 @@ enum class LightScene(val label: String) {
     SUNSET("Calma"),
     NIGHT("Descanso"),
     NIGHT_VISIT("Visita nocturna"),
-    CINEMA("Cine");
+    CINEMA("Cine"),
+    CANDLE("Vela");
 
     val default: Tone get() = defaultAt(LocalTime.now())
 
@@ -29,5 +30,6 @@ enum class LightScene(val label: String) {
         NIGHT -> Tone.White(warmth = 100, brightness = 5)
         NIGHT_VISIT -> Tone.Rgb(8, 1, 0)
         CINEMA -> Tone.Rgb(50, 15, 90)
+        CANDLE -> Tone.Candle
     }
 }

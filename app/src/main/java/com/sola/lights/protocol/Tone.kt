@@ -14,4 +14,9 @@ sealed interface Tone {
     @Serializable
     @SerialName("white")
     data class White(val warmth: Int, val brightness: Int) : Tone
+
+    /** Vela: el bombillo oscila solo entre dos ámbares, sin que el teléfono haga nada. */
+    @Serializable
+    @SerialName("candle")
+    data object Candle : Tone
 }

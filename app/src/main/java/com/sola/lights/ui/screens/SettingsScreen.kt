@@ -63,7 +63,8 @@ fun SettingsScreen(
     if (confirmReset) {
         Confirm(
             "¿Sacarlo del Wi-Fi?",
-            "El bombillo quedará solo por Bluetooth hasta que lo vuelvas a conectar.",
+            "Se borra la clave que guarda. Mientras esté fuera emitirá una red abierta: " +
+                "vuelve a conectarlo o desenchúfalo.",
             "Sacar",
             onConfirm = { viewModel.resetWifi(mac) },
             onDismiss = { confirmReset = false },
@@ -112,6 +113,11 @@ fun SettingsScreen(
             if (setup != null) {
                 Text(setup.message)
                 if (setup.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (setup.canForce && !setup.busy) {
+                    TextButton(onClick = { viewModel.resetWifi(mac, force = true) }) {
+                        Text("Sacar sin borrar la clave")
+                    }
+                }
             }
             if (config.ip.isBlank()) {
                 ListItem(

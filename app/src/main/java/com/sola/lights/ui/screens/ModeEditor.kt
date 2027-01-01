@@ -83,7 +83,10 @@ fun ModeEditor(
         mutableFloatStateOf(if (tone is Tone.White) tone.warmth / 100f else 0.6f)
     }
 
-    fun current(): Tone = if (whiteMode) {
+    val candle = tone is Tone.Candle
+    fun current(): Tone = if (candle) {
+        Tone.Candle
+    } else if (whiteMode) {
         Tone.White((warmth * 100).toInt(), (level * 100).toInt().coerceIn(1, 100))
     } else {
         val argb = Color.hsv(hue, saturation, level).toArgb()
@@ -108,15 +111,22 @@ fun ModeEditor(
                 singleLine = true,
             )
             IconPicker(icon, current().uiColor()) { icon = it }
-            Temperature(warmth, active = whiteMode, onChange = { warmth = it; whiteMode = true; lightChanged = true }, onDone = {})
-            ColorWheel(
-                hue,
-                saturation,
-                onChange = { h, s -> hue = h; saturation = s; whiteMode = false; lightChanged = true },
-                onDone = {},
-                Modifier.fillMaxWidth(0.7f).alpha(if (whiteMode) 0.55f else 1f),
-            )
-            BrightnessSlider(level, onChange = { level = it; lightChanged = true }, onDone = {})
+            if (candle) {
+                Text(
+                    "El bombillo oscila solo, muy despacio, entre dos ámbares.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Temperature(warmth, active = whiteMode, onChange = { warmth = it; whiteMode = true; lightChanged = true }, onDone = {})
+                ColorWheel(
+                    hue,
+                    saturation,
+                    onChange = { h, s -> hue = h; saturation = s; whiteMode = false; lightChanged = true },
+                    onDone = {},
+                    Modifier.fillMaxWidth(0.7f).alpha(if (whiteMode) 0.55f else 1f),
+                )
+                BrightnessSlider(level, onChange = { level = it; lightChanged = true }, onDone = {})
+            }
             OutlinedButton(onClick = { onTry(current()) }, Modifier.fillMaxWidth()) {
                 Text("Probar en las luces")
             }
@@ -134,7 +144,7 @@ fun ModeEditor(
                 Modifier.fillMaxWidth(),
                 enabled = name.isNotBlank(),
             ) { Text("Guardar") }
-            mode?.builtin?.let { builtin ->
+            mode?.builtin?.takeUnless { candle }?.let { builtin ->
                 TextButton(onClick = {
                     val light = builtin.default
                     val hsv = hsvOf(light)

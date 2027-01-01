@@ -34,6 +34,7 @@ private fun iconOf(scene: LightScene) = when (scene) {
     LightScene.NIGHT -> "moon"
     LightScene.NIGHT_VISIT -> "steps"
     LightScene.CINEMA -> "clapper"
+    LightScene.CANDLE -> "candle"
 }
 
 val DEFAULT_MODES: List<Mode> = LightScene.entries.map { Mode(it.name, it.label, iconOf(it)) }

@@ -21,6 +21,7 @@ fun swatch(tone: Tone): Brush {
     val deep = when (tone) {
         is Tone.White -> lerp(color, if (tone.warmth >= 50) DEEP_WARM else DEEP_COOL, 0.65f)
         is Tone.Rgb -> lerp(color, DEEP_COLOR, 0.45f)
+        Tone.Candle -> DEEP_WARM
     }
     val strength = 0.20f + 0.32f * ZenggePacketCodec.stateOf(tone).intensity()
     return Brush.linearGradient(listOf(color.copy(alpha = strength), deep.copy(alpha = strength * 0.65f)))
