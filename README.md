@@ -60,6 +60,14 @@ ancho (4×1) muestra los bombillos en ese orden.
 En **Luces**, una barra muestra el momento del día con el color de la luz sugerida
 a cada hora. Cada modo se pinta con un degradado de la luz que pone.
 
+**Apagar todo** (inicio, botón rápido, widget, accesos directos y temporizador) baja
+la luz en 1,8 s con la orden `3B 24` del propio bombillo, que conserva color y brillo.
+Se desactiva en **Configuración → Apagado suave**.
+
+A cada bombillo se le puede elegir una **habitación** de una lista en sus ajustes. En
+**Luces** los bombillos se agrupan por habitación, con encendido y apagado de cada
+una, y si hay algo que separar aparecen los filtros *Todo · Cuarto · Sala*.
+
 ## Copia de seguridad
 
 En **Configuración** (el engranaje del inicio), la copia de seguridad exporta o importa un JSON con bombillos,

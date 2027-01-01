@@ -3,10 +3,10 @@ package com.sola.lights.data
 import java.time.LocalTime
 
 /** El día de la barra empieza a las 6: Mañana, Tarde y Noche, en ese orden. */
-enum class DayPeriod(val label: String, val hours: Int) {
-    MORNING("Mañana", 6),
-    AFTERNOON("Tarde", 7),
-    NIGHT("Noche", 11),
+enum class DayPeriod(val label: String, val hours: Int, val greeting: String) {
+    MORNING("Mañana", 6, "Buenos días"),
+    AFTERNOON("Tarde", 7, "Tarde tranquila"),
+    NIGHT("Noche", 11, "Buenas noches"),
 }
 
 const val DAY_START_HOUR = 6

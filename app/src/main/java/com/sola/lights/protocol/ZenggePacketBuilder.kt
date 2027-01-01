@@ -19,6 +19,14 @@ object ZenggePacketBuilder {
 
     fun power(on: Boolean) = withChecksum(0x71, if (on) 0x23 else 0x24, 0x0F)
 
+    /**
+     * Apagado que el propio bombillo hace gradual, sin perder el color ni el brillo.
+     * La duración va en centésimas de segundo.
+     */
+    fun fadeOff() = withChecksum(0x3B, 0x24, 0, 0, 0, 0, 0, 0, 0, FADE_CENTIS, 0, 0)
+
+    private const val FADE_CENTIS = 180
+
     fun color(r: Int, g: Int, b: Int) =
         withChecksum(0x31, r.byte(), g.byte(), b.byte(), 0, 0, 0xF0, 0x0F)
 

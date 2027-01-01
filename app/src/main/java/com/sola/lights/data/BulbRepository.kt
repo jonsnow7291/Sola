@@ -56,6 +56,10 @@ class BulbRepository(private val context: Context) {
     /** El amanecer programado, o null si está apagado. */
     val wake = watch { it.wake?.toPlan() }
 
+    val softOff = watch { it.softOff }
+
+    suspend fun saveSoftOff(on: Boolean) = edit { it.copy(softOff = on) }
+
     suspend fun saveWake(plan: WakePlan?) = edit { it.copy(wake = plan?.toData()) }
 
     suspend fun moveBulb(mac: String, delta: Int) = update { list ->

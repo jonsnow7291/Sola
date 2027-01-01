@@ -1,5 +1,9 @@
 package com.sola.lights.ui.screens
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.material.icons.rounded.BrightnessLow
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,6 +37,8 @@ import com.sola.lights.scenes.AndroidModes
 @Composable
 fun ConfigScreen(
     offerModes: Boolean,
+    softOff: Boolean,
+    onSoftOff: (Boolean) -> Unit,
     onRestoreModes: () -> Unit,
     onOrder: () -> Unit,
     onBack: () -> Unit,
@@ -62,6 +68,13 @@ fun ConfigScreen(
         TopRow("Configuración", onBack)
         Section("A tu manera")
         Option(Icons.Rounded.SwapVert, "Ordenar", "Bombillos y modos; el widget sigue este orden", onOrder)
+        ListItem(
+            headlineContent = { Text("Apagado suave") },
+            supportingContent = { Text("Apagar todo baja la luz poco a poco") },
+            leadingContent = { Icon(Icons.Rounded.BrightnessLow, contentDescription = null) },
+            trailingContent = { Switch(softOff, onCheckedChange = null) },
+            modifier = Modifier.toggleable(softOff, role = Role.Switch, onValueChange = onSoftOff),
+        )
         Section("Modos")
         Option(Icons.Rounded.Restore, "Recuperar los de fábrica", "Vuelve a agregar los que hayas borrado", onRestoreModes)
         if (AndroidModes.supported) {

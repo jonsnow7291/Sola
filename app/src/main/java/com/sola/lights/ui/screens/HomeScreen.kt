@@ -1,8 +1,15 @@
 package com.sola.lights.ui.screens
 
+import com.sola.lights.data.BulbConfig
+import com.sola.lights.data.byRoom
+import com.sola.lights.data.zones
+import com.sola.lights.data.showZones
+import com.sola.lights.data.isIn
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.sola.lights.data.dayPeriod
+import androidx.compose.ui.graphics.lerp
 import com.sola.lights.ui.theme.intensity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -122,6 +129,7 @@ fun HomeScreen(
     tab: HomeTab,
     onOpen: (String?) -> Unit,
     onPower: (String?, Boolean) -> Unit,
+    onGroupPower: (List<String>, Boolean) -> Unit,
     onAdd: () -> Unit,
     onConfig: () -> Unit,
     onApplyMode: (Mode) -> Unit,
@@ -142,12 +150,16 @@ fun HomeScreen(
     // Cada pestaña recuerda hasta dónde se había bajado.
     val grids = HomeTab.entries.map { rememberLazyGridState() }
     val grid = grids[tab.ordinal]
+    var chosenZone by rememberSaveable { mutableStateOf<String?>(null) }
+    val configs = state.bulbs.map { it.config }
+    // Si la habitación elegida desaparece, se vuelve a "Todo".
+    val zone = chosenZone?.takeIf { showZones(configs) && it in zones(configs) }
     val reorder = rememberReorder(grid)
 
     // Mientras se arrastra, y hasta que quede guardado, manda el orden de la pantalla.
     var order by remember { mutableStateOf<List<String>?>(null) }
-    val keys = state.bulbs.map { "bulb:${it.config.mac}" } + state.modes.map { "mode:${it.id}" }
-    val bulbs = order?.let { o -> state.bulbs.inOrder(o) { "bulb:${it.config.mac}" } } ?: state.bulbs
+    val keys = state.bulbs.map { bulbKey(it.config) } + state.modes.map { "mode:${it.id}" }
+    val bulbs = order?.let { o -> state.bulbs.inOrder(o) { bulbKey(it.config) } } ?: state.bulbs
     val modes = order?.let { o -> state.modes.inOrder(o) { "mode:${it.id}" } } ?: state.modes
     LaunchedEffect(keys, reorder.dragging) {
         if (reorder.dragging == null) order = null
@@ -165,7 +177,7 @@ fun HomeScreen(
             onDrop = {
                 order?.let { saved ->
                     if (tab == HomeTab.LIGHTS) {
-                        onReorderBulbs(saved.filter { it.startsWith("bulb:") }.map { it.removePrefix("bulb:") })
+                        onReorderBulbs(saved.filter { it.startsWith("bulb") }.map { it.substringAfter(':') })
                     } else {
                         onReorderModes(saved.filter { it.startsWith("mode:") }.map { it.removePrefix("mode:") })
                     }
@@ -174,8 +186,8 @@ fun HomeScreen(
         ),
         state = grid,
         contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         fun whole(key: String, content: @Composable () -> Unit) =
             item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
@@ -185,10 +197,15 @@ fun HomeScreen(
                 Logo(56)
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Text("Sola", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    // Un saludo con el tono de la luz que toca, aclarado para que se lea.
+                    val tone = state.modes.find { it.id == suggested }?.light(hour)
+                    val soft = MaterialTheme.colorScheme.onSurfaceVariant
                     Text(
-                        "Tu luz, a tu manera",
+                        dayPeriod(hour).greeting,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = ambientColor(
+                            tone?.let { lerp(it.uiColor(), MaterialTheme.colorScheme.onSurface, 0.35f) } ?: soft,
+                        ),
                     )
                 }
                 IconButton(onClick = onConfig) {
@@ -217,43 +234,98 @@ fun HomeScreen(
             state.modes.find { it.id == suggested && it.id != active }?.let { mode ->
                 whole("suggestion") { SuggestionCard(mode) { onApplyMode(mode) } }
             }
-            if (state.bulbs.size > 1) {
-                whole("all") { AllLights(state.bulbs, onOpen, onPower) }
+            if (showZones(configs)) {
+                whole("zones") { ZoneChips(zones(configs), zone) { chosenZone = it } }
             }
-            items(bulbs, key = { "bulb:${it.config.mac}" }, span = { GridItemSpan(maxLineSpan) }) { bulb ->
-                val key = "bulb:${bulb.config.mac}"
-                val placement = if (reorder.dragging == key) Modifier else Modifier.animateItem()
-                Box(placement.then(reorder.item(key))) {
-                    BulbCard(bulb, onOpen = { onOpen(bulb.config.mac) }) { onPower(bulb.config.mac, it) }
+            val rooms = byRoom(bulbs) { it.config }.filter { zone == null || it.name == zone }
+            val grouped = rooms.any { it.name != null }
+            // Con una sola sección, su propio botón ya apaga todo.
+            if (rooms.size > 1 || (!grouped && bulbs.size > 1)) {
+                whole("all") {
+                    GroupCard("Todas las luces", state.bulbs, { onOpen(null) }) { onPower(null, it) }
+                }
+            }
+            rooms.forEach { room ->
+                if (grouped) {
+                    // Sin ':' en la clave: los encabezados no se arrastran.
+                    whole("room-${room.name.orEmpty().replace(":", "")}") {
+                        RoomHeader(room.name ?: "Sin habitación", room.items) { on ->
+                            onGroupPower(room.items.map { it.config.mac }, on)
+                        }
+                    }
+                }
+                items(room.items, key = { bulbKey(it.config) }, span = { GridItemSpan(maxLineSpan) }) { bulb ->
+                    val key = bulbKey(bulb.config)
+                    val placement = if (reorder.dragging == key) Modifier else Modifier.animateItem()
+                    Box(placement.then(reorder.item(key))) {
+                        BulbCard(bulb, onOpen = { onOpen(bulb.config.mac) }) { onPower(bulb.config.mac, it) }
+                    }
                 }
             }
         }
     }
 }
 
+/** Lleva la habitación: así solo se intercambian bombillos de la misma. */
+private fun bulbKey(config: BulbConfig) =
+    "bulb/${config.zone.trim().lowercase().replace(":", "")}:${config.mac}"
+
 @Composable
-private fun AllLights(bulbs: List<BulbUi>, onOpen: (String?) -> Unit, onPower: (String?, Boolean) -> Unit) {
+private fun RoomHeader(name: String, bulbs: List<BulbUi>, onPower: (Boolean) -> Unit) {
+    val on = bulbs.count { it.isOn }
+    val haptics = rememberHaptics()
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            name,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // Con un solo bombillo basta su interruptor.
+        if (bulbs.size > 1) {
+            IconButton(onClick = { haptics.toggle(on == 0); onPower(on == 0) }) {
+                Icon(
+                    Icons.Rounded.PowerSettingsNew,
+                    contentDescription = if (on == 0) "Encender $name" else "Apagar $name",
+                    tint = if (on == 0) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupCard(
+    title: String,
+    bulbs: List<BulbUi>,
+    onOpen: (() -> Unit)?,
+    onPower: (Boolean) -> Unit,
+) {
     val on = bulbs.count { it.isOn }
     val haptics = rememberHaptics()
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable { onOpen(null) }
-            .padding(16.dp),
+            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+            .padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f)) {
-            Text("Todas las luces", style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.titleMedium)
             Text(
                 "$on de ${bulbs.size} encendidas",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        FilledTonalIconButton(onClick = { haptics.toggle(on == 0); onPower(null, on == 0) }) {
+        FilledTonalIconButton(onClick = { haptics.toggle(on == 0); onPower(on == 0) }) {
             Icon(
                 Icons.Rounded.PowerSettingsNew,
                 contentDescription = if (on == 0) "Encender todas" else "Apagar todas",
@@ -277,14 +349,24 @@ private fun BulbCard(bulb: BulbUi, onOpen: () -> Unit, onPower: (Boolean) -> Uni
             .clip(RoundedCornerShape(24.dp))
             .background(surface)
             .background(Brush.horizontalGradient(listOf(glow, surface.copy(alpha = 0f))))
-            .border(1.5.dp, color.copy(alpha = (strength * 2f).coerceAtMost(0.7f)), RoundedCornerShape(24.dp))
             .clickable(onClick = onOpen)
-            .padding(16.dp),
+            .padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(Modifier.halo(color, strength * 1.3f)) { BulbIcon(bulb, color) }
-        Text(bulb.config.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                bulb.config.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                bulbSummary(bulb),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Switch(
             checked = bulb.isOn,
             onCheckedChange = { haptics.toggle(it); onPower(it) },

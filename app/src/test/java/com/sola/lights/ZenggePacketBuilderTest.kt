@@ -49,4 +49,9 @@ class ZenggePacketBuilderTest {
             BulbState.parseNotification(header + json.toByteArray()),
         )
     }
+
+    @Test fun fadeOffCarriesItsDuration() = assertEquals(
+        "3B 24 00 00 00 00 00 00 00 B4 00 00 13",
+        Builder.fadeOff().toHex(),
+    )
 }

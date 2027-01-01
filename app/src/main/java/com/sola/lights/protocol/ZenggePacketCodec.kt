@@ -4,6 +4,8 @@ package com.sola.lights.protocol
 object ZenggePacketCodec : BulbCodec {
     override fun power(on: Boolean) = ZenggePacketBuilder.power(on)
 
+    override fun fadeOff() = ZenggePacketBuilder.fadeOff()
+
     override fun command(tone: Tone) = when (tone) {
         is Tone.Rgb -> ZenggePacketBuilder.color(tone.r, tone.g, tone.b)
         is Tone.White -> ZenggePacketBuilder.white(tone.warmth, tone.brightness)

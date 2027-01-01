@@ -52,7 +52,7 @@ fun SuggestionCard(mode: Mode, onApply: () -> Unit) {
             .background(surface)
             .background(swatch(mode.light()))
             .clickable { haptics.click(); onApply() }
-            .padding(16.dp),
+            .padding(20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

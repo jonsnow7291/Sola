@@ -20,7 +20,11 @@ data class GroupState(
 )
 
 /** Maneja todos los bombillos sin la interfaz: conecta, actúa y suelta. */
-class LightGroup(private val context: Context, private val bulbs: List<BulbConfig>) {
+class LightGroup(
+    private val context: Context,
+    private val bulbs: List<BulbConfig>,
+    private val softOff: Boolean = false,
+) {
 
     /** Solo Wi-Fi: rápido y sin ocupar el Bluetooth solo por mirar. */
     suspend fun read(): GroupState = session(TransportMode.WIFI) { transports ->
@@ -28,7 +32,11 @@ class LightGroup(private val context: Context, private val bulbs: List<BulbConfi
     }
 
     suspend fun setAll(on: Boolean): GroupState = command(on) {
-        if (on) it.turnOn() else it.turnOff()
+        when {
+            on -> it.turnOn()
+            softOff && it.queryState()?.isOn == true -> it.fadeOff()
+            else -> it.turnOff()
+        }
     }
 
     suspend fun apply(tone: Tone): GroupState = command(true) {
@@ -51,10 +59,14 @@ class LightGroup(private val context: Context, private val bulbs: List<BulbConfi
     suspend fun toggle(fallbackOn: Boolean): GroupState = session(null) { transports ->
         val before = transports.map { async { attempt { it.queryState()?.isOn } } }.awaitAll()
         val turnOn = if (before.all { it == null }) fallbackOn else before.none { it == true }
-        val after = transports.map {
+        val after = transports.mapIndexed { i, transport ->
             async {
                 attempt {
-                    if (turnOn) it.turnOn() else it.turnOff()
+                    when {
+                        turnOn -> transport.turnOn()
+                        softOff && before[i] == true -> transport.fadeOff()
+                        else -> transport.turnOff()
+                    }
                     turnOn
                 }
             }

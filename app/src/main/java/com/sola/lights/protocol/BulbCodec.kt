@@ -15,6 +15,7 @@ fun interface StreamReader {
  */
 interface BulbCodec {
     fun power(on: Boolean): ByteArray
+    fun fadeOff(): ByteArray
     fun command(tone: Tone): ByteArray
     fun stateQuery(): ByteArray
 

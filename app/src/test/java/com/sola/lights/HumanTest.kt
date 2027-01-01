@@ -53,4 +53,10 @@ class HumanTest {
         )
         assertEquals(listOf("Enfoque", "Mi noche"), old.upgrade().modes.map { it.name })
     }
+
+    @Test fun describesWhatTheBulbReportsLikeItsTone() {
+        listOf(Tone.White(100, 20), Tone.White(0, 90), Tone.Rgb(255, 0, 0)).forEach {
+            assertEquals(feel(it), feel(ZenggePacketCodec.stateOf(it)))
+        }
+    }
 }

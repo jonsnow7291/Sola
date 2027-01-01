@@ -1,5 +1,10 @@
 package com.sola.lights.ui.screens
 
+import com.sola.lights.data.isIn
+import com.sola.lights.data.ROOMS
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import com.sola.lights.data.zones
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +43,7 @@ import com.sola.lights.transport.TransportMode
 import com.sola.lights.ui.MainViewModel
 import com.sola.lights.ui.UiState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: UiState,
@@ -86,6 +92,21 @@ fun SettingsScreen(
                 label = { Text("Nombre") },
                 singleLine = true,
             )
+            Text("Habitación", style = MaterialTheme.typography.labelLarge)
+            // Se elige tocando; tocar la marcada la quita.
+            val custom = zones(state.bulbs.map { it.config }).filterNot { used ->
+                ROOMS.any { it.equals(used, ignoreCase = true) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (ROOMS + custom).forEach { room ->
+                    val selected = config.isIn(room)
+                    FilterChip(
+                        selected,
+                        onClick = { viewModel.save(config.copy(zone = if (selected) "" else room)) },
+                        label = { Text(room) },
+                    )
+                }
+            }
 
             val setup = state.setup?.takeIf { it.mac == mac }
             if (setup != null) {

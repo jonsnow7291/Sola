@@ -57,7 +57,7 @@ class ShortcutReceiver : BroadcastReceiver() {
             try {
                 val state = LightActions.run(context, command)
                 if (state == null || state.reachable == 0) {
-                    Toast.makeText(context, "No se pudo comunicar con las luces", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "No se pudo conectar con las luces ahora mismo", Toast.LENGTH_SHORT).show()
                 }
             } finally {
                 pending.finish()

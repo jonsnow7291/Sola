@@ -17,6 +17,9 @@ interface BulbTransport {
     suspend fun connect(): Boolean
     suspend fun turnOn()
     suspend fun turnOff()
+
+    /** Apaga bajando la luz. No espera a que termine: durante la bajada sigue encendido. */
+    suspend fun fadeOff() = turnOff()
     suspend fun setColor(r: Int, g: Int, b: Int)
     suspend fun setWhite(warmth: Int, brightness: Int)
     suspend fun queryState(): BulbState?

@@ -86,6 +86,8 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
                 )
                 "config" -> ConfigScreen(
                     state.offerModes,
+                    softOff = state.softOff,
+                    onSoftOff = viewModel::saveSoftOff,
                     onRestoreModes = viewModel::restoreModes,
                     onOrder = { go("order") },
                     onBack = ::back,
@@ -113,6 +115,7 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
                     tab,
                     onOpen = { go("control/${it ?: ALL}") },
                     onPower = viewModel::setPower,
+                    onGroupPower = viewModel::setGroupPower,
                     onAdd = {
                         onAddRequested()
                         go("add")

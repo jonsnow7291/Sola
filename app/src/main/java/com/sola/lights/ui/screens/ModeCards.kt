@@ -81,11 +81,7 @@ private fun ModeCard(
             .background(surface)
             .background(swatch(light))
             // El marco fuerte sigue al modo en el que están las luces.
-            .border(
-                if (active) 3.dp else 1.dp,
-                if (active) color else color.copy(alpha = 0.25f),
-                SHAPE,
-            )
+            .then(if (active) Modifier.border(3.dp, color, SHAPE) else Modifier)
             .clickable { haptics.click(); onApply() },
     ) {
         // Imagen grande de fondo, del color de la luz.

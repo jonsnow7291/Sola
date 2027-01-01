@@ -1,5 +1,6 @@
 package com.sola.lights.ui
 
+import com.sola.lights.transport.SetupProblem
 import android.app.Application
 import androidx.glance.appwidget.updateAll
 import com.sola.lights.quick.LightsWidget
@@ -84,6 +85,7 @@ data class UiState(
     /** El último modo tocado en la app. */
     val lastMode: String? = null,
     val sleepAt: Long = 0,
+    val softOff: Boolean = true,
     val wake: WakePlan? = null,
     /** Android permite modos propios y todavía no se han creado. */
     val offerModes: Boolean = false,
@@ -148,6 +150,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             repository.sleepAt.collect { at -> _state.update { it.copy(sleepAt = at) } }
+        }
+        viewModelScope.launch {
+            repository.softOff.collect { soft -> _state.update { it.copy(softOff = soft) } }
         }
         viewModelScope.launch {
             // Mientras la app está conectada, el widget y el botón rápido la siguen.
@@ -305,7 +310,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: IOException) {
             log(e.message ?: "Error de comunicación")
             onFailure()
-            if (!quiet) notify("No se pudo comunicar con ${nameOf(mac)}")
+            if (!quiet) notify("No se pudo conectar con ${nameOf(mac)} ahora mismo")
         } catch (e: SecurityException) {
             log("Falta el permiso de Bluetooth")
             onFailure()
@@ -341,12 +346,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.value.bulbs.map { it.config.mac }.filter { mac == null || it == mac }
 
     /** La pantalla cambia al instante; si fallan Wi-Fi y BLE, vuelve atrás. */
-    fun setPower(mac: String?, on: Boolean) = targets(mac).forEach { target ->
+    fun saveSoftOff(on: Boolean) {
+        viewModelScope.launch { repository.saveSoftOff(on) }
+    }
+
+    /** Con [mac] null son todas, y ahí el apagado puede ser gradual. */
+    fun setPower(mac: String?, on: Boolean) = power(targets(mac), on, together = mac == null)
+
+    /** Los de una habitación. */
+    fun setGroupPower(macs: List<String>, on: Boolean) = power(macs, on, together = true)
+
+    private fun power(macs: List<String>, on: Boolean, together: Boolean) = macs.forEach { target ->
+        val fade = together && !on && _state.value.softOff &&
+            _state.value.bulbs.any { it.config.mac == target && it.isOn }
         remember(target)
         tones[target]?.clear() // un valor del deslizador sin enviar no debe deshacer esto
         updateBulb(target) { it.copy(isOn = on) }
         run(target, onFailure = { revert(target) }) {
-            if (on) it.turnOn() else it.turnOff()
+            when {
+                on -> it.turnOn()
+                fade -> it.fadeOff()
+                else -> it.turnOff()
+            }
             confirmed[target] = on to confirmed[target]?.second
         }
     }
@@ -448,7 +469,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: IllegalStateException) {
-                notify(e.message ?: "No se pudo buscar")
+                log(e.message ?: "Falló la búsqueda")
+                notify("No pude buscar. Revisa que el Bluetooth esté encendido")
             } catch (e: SecurityException) {
                 notify("Falta el permiso de dispositivos cercanos")
             } finally {
@@ -468,7 +490,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(identifying = mac) }
             val ble = BleBulbTransport(getApplication(), mac, ::log)
             try {
-                if (!ble.connect()) return@launch notify("No pude conectar; acércate un poco")
+                if (!ble.connect()) return@launch notify("No se pudo conectar ahora mismo. Acércate un poco")
                 val wasOn = ble.queryState()?.isOn ?: true
                 try {
                     repeat(BLINKS) {
@@ -651,7 +673,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 step()
             } catch (e: IOException) {
-                updateSetup { it.copy(message = e.message ?: "Error de comunicación") }
+                // El detalle queda en Diagnóstico; en pantalla, qué hacer.
+                log(e.message ?: "Error de comunicación")
+                val text = (e as? SetupProblem)?.message
+                    ?: "Se perdió la conexión. Acércate y vuelve a intentar"
+                updateSetup { it.copy(message = text) }
             } catch (e: SecurityException) {
                 updateSetup { it.copy(message = "Falta el permiso de dispositivos cercanos") }
             }

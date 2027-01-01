@@ -15,6 +15,8 @@ data class BulbConfig(
     val name: String,
     val ip: String = "",
     val mode: TransportMode = TransportMode.AUTO,
+    /** Habitación, opcional. Solo sirve para filtrar en el inicio. */
+    val zone: String = "",
 )
 
 @Serializable
@@ -37,6 +39,8 @@ data class SolaData(
     val wake: WakeData? = null,
     val sleepAt: Long = 0,
     val group: GroupState? = null,
+    /** Apagar todo bajando la luz en vez de cortarla. */
+    val softOff: Boolean = true,
 ) {
     companion object {
         const val SCHEMA = 3

@@ -1,5 +1,7 @@
 package com.sola.lights.ui.screens
 
+import com.sola.lights.transport.TransportMode
+import com.sola.lights.data.feel
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -74,9 +76,23 @@ fun TopRow(title: String, onBack: () -> Unit, action: @Composable () -> Unit = {
 
 private fun linkInfo(bulb: BulbUi): Pair<ImageVector, String> = when {
     bulb.connection == ConnectionState.CONNECTING -> Icons.Rounded.Sync to "Conectando…"
-    bulb.connection == ConnectionState.DISCONNECTED -> Icons.Rounded.CloudOff to "Sin conexión"
-    bulb.link == Link.BLE -> Icons.Rounded.Bluetooth to "Bluetooth"
+    bulb.connection == ConnectionState.DISCONNECTED -> Icons.Rounded.CloudOff to "Sin conexión por ahora"
+    // Solo se avisa de la falta de Wi-Fi si el bombillo debería estar usándolo.
+    bulb.link == Link.BLE && bulb.config.ip.isNotBlank() && bulb.config.mode == TransportMode.AUTO ->
+        Icons.Rounded.Bluetooth to "Sin señal Wi-Fi, usando Bluetooth"
+    bulb.link == Link.BLE -> Icons.Rounded.Bluetooth to "Por Bluetooth"
     else -> Icons.Rounded.Wifi to "Wi-Fi"
+}
+
+/** Una línea bajo el nombre: primero lo que impide usarlo, si no, cómo está la luz. */
+fun bulbSummary(bulb: BulbUi): String {
+    val link = linkInfo(bulb).second
+    return when {
+        bulb.connection != ConnectionState.CONNECTED -> link
+        link.startsWith("Sin señal") -> link
+        !bulb.isOn -> "Apagada"
+        else -> bulb.light?.let { "Encendida · ${feel(it)}" } ?: "Encendida"
+    }
 }
 
 /** Icono y texto de cómo está conectado un bombillo. */

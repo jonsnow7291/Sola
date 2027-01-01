@@ -26,6 +26,14 @@ fun feel(tone: Tone): String {
     return "$kind y $strength"
 }
 
+/** La misma descripción, a partir de lo que el bombillo dice estar emitiendo. */
+fun feel(state: BulbState): String {
+    if (state.r + state.g + state.b > 0) return feel(Tone.Rgb(state.r, state.g, state.b))
+    val white = state.warmWhite + state.coldWhite
+    if (white == 0) return feel(Tone.White(50, 1))
+    return feel(Tone.White(state.warmWhite * 100 / white, (white * 100 / 255).coerceIn(1, 100)))
+}
+
 /**
  * El modo de fábrica que suele encajar a esta hora, o null si el usuario borró los
  * candidatos. Solo se destaca: nunca se aplica solo.

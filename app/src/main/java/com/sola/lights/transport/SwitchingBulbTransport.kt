@@ -104,6 +104,8 @@ class SwitchingBulbTransport(
 
     override suspend fun turnOff() = run { it.turnOff() }
 
+    override suspend fun fadeOff() = run { it.fadeOff() }
+
     override suspend fun setColor(r: Int, g: Int, b: Int) = run { it.setColor(r, g, b) }
 
     override suspend fun setWhite(warmth: Int, brightness: Int) =

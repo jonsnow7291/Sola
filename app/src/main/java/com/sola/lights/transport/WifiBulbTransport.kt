@@ -97,8 +97,12 @@ class WifiBulbTransport(
         }
     }
 
-    override suspend fun preview(tone: Tone) = withContext(Dispatchers.IO) {
-        val payload = codec.command(tone)
+    override suspend fun preview(tone: Tone) = post(codec.command(tone))
+
+    override suspend fun fadeOff() = post(codec.fadeOff())
+
+    /** Envía sin consultar el estado. */
+    private suspend fun post(payload: ByteArray) = withContext(Dispatchers.IO) {
         lock.withLock {
             try {
                 Socket().use { s ->

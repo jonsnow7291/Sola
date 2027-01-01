@@ -45,7 +45,7 @@ data class Backup(
             require(backup.app == APP) { "No es un respaldo de Sola" }
             require(backup.version <= VERSION) { "El respaldo es de una versión más nueva" }
             require(backup.bulbs.all { MAC.matches(it.mac) && (it.ip.isEmpty() || IP.matches(it.ip)) }) {
-                "El respaldo tiene una MAC o IP no válida"
+                "El respaldo tiene un bombillo dañado"
             }
             require(backup.bulbs.distinctBy { it.mac }.size == backup.bulbs.size) {
                 "El respaldo repite un bombillo"

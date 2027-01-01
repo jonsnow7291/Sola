@@ -32,7 +32,7 @@ object LightActions {
         val repository = BulbRepository(app)
         val bulbs = repository.bulbs.first()
         if (bulbs.isEmpty()) return@withLock null
-        val group = LightGroup(app, bulbs)
+        val group = LightGroup(app, bulbs, repository.softOff.first())
         val state = when (command) {
             is Command.Toggle -> group.toggle(command.fallbackOn)
             Command.On -> group.setAll(true)

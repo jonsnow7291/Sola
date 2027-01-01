@@ -268,6 +268,8 @@ class BleBulbTransport(
 
     override suspend fun turnOff() = send(codec.power(false))
 
+    override suspend fun fadeOff() = send(codec.fadeOff())
+
     override suspend fun setColor(r: Int, g: Int, b: Int) =
         send(codec.command(Tone.Rgb(r, g, b)))
 
