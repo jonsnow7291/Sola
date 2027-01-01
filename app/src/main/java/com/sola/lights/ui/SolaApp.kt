@@ -23,6 +23,7 @@ import com.sola.lights.ui.screens.HomeScreen
 import com.sola.lights.ui.screens.HomeTab
 import com.sola.lights.ui.screens.ModeEditor
 import com.sola.lights.ui.screens.NightRow
+import com.sola.lights.ui.screens.OrderScreen
 import com.sola.lights.ui.screens.SettingsScreen
 
 private const val HOME = "home"
@@ -86,11 +87,13 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
                 "config" -> ConfigScreen(
                     state.offerModes,
                     onRestoreModes = viewModel::restoreModes,
+                    onOrder = { go("order") },
                     onBack = ::back,
                     onModes = onModes,
                     onExport = viewModel::exportBackup,
                     onImport = viewModel::importBackup,
                 )
+                "order" -> OrderScreen(state, ::back, viewModel::moveBulb, viewModel::moveMode)
                 "mode" -> {
                     val mode = state.modes.find { it.id == arg }
                     // Sin id es un modo nuevo. Uno que aún no se ha leído no se muestra.
@@ -117,6 +120,8 @@ fun SolaApp(viewModel: MainViewModel, onAddRequested: () -> Unit, onModes: () ->
                     onConfig = { go("config") },
                     onApplyMode = viewModel::applyMode,
                     onEditMode = { go(if (it == null) "mode" else "mode/$it") },
+                    onReorderBulbs = viewModel::reorderBulbs,
+                    onReorderModes = viewModel::reorderModes,
                 ) {
                     NightRow(
                         state,

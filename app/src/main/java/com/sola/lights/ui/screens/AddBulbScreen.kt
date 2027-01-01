@@ -1,7 +1,6 @@
 package com.sola.lights.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -21,6 +19,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,32 +70,31 @@ fun AddBulbScreen(state: UiState, viewModel: MainViewModel, wifiFor: String?, on
             }
             when (step) {
                 1 -> {
-                    Text("Enchufa el bombillo y acércalo", style = MaterialTheme.typography.titleLarge)
+                    Radar(state.scanning)
                     Text(
-                        "Cierra otras apps que lo estén usando.",
+                        when {
+                            state.found.isNotEmpty() -> "Toca la tuya"
+                            state.scanning -> "Buscando tu luz…"
+                            else -> "No encontré luces nuevas"
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        "Déjala enchufada y cierra otras apps que la estén usando.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (state.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    state.found.forEach { found ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .clickable { mac = found.mac }
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Column(Modifier.weight(1f)) {
-                                Text("Bombillo encontrado")
-                                Text(found.name, style = MaterialTheme.typography.labelMedium)
-                            }
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                    state.found.forEachIndexed { index, found ->
+                        key(found.mac) {
+                            FoundCard(
+                                title = if (state.found.size > 1) "Luz ${index + 1}" else "Luz encontrada",
+                                blinking = state.identifying == found.mac,
+                                busy = state.identifying != null,
+                                onIdentify = { viewModel.identify(found.mac) },
+                                onUse = { viewModel.stopIdentify { mac = found.mac } },
+                            )
                         }
                     }
                     if (!state.scanning) {
-                        if (state.found.isEmpty()) Text("No encontré bombillos nuevos.")
                         TextButton(onClick = viewModel::startScan) { Text("Buscar otra vez") }
                     }
                 }
@@ -125,6 +129,45 @@ fun AddBulbScreen(state: UiState, viewModel: MainViewModel, wifiFor: String?, on
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FoundCard(
+    title: String,
+    blinking: Boolean,
+    busy: Boolean,
+    onIdentify: () -> Unit,
+    onUse: () -> Unit,
+) {
+    val haptics = rememberHaptics()
+    // Cada luz encontrada aparece creciendo.
+    val scale = remember { Animatable(0.8f) }
+    LaunchedEffect(Unit) { scale.animateTo(1f, spring(Spring.DampingRatioMediumBouncy)) }
+    Column(
+        Modifier.fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleMedium)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { haptics.click(); onIdentify() }, Modifier.weight(1f), enabled = !busy) {
+                Text(if (blinking) "Parpadeando…" else "Identificar")
+            }
+            Button(onClick = { haptics.pin(); onUse() }, Modifier.weight(1f)) { Text("Usar esta") }
         }
     }
 }

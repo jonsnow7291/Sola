@@ -29,6 +29,15 @@ class Haptics(private val view: View) {
     /** Fijar algo: guardar un favorito o un modo. */
     fun pin() = perform(HapticFeedbackConstants.CONFIRM)
 
+    /** Al levantar una tarjeta para moverla. */
+    fun grab() = perform(HapticFeedbackConstants.LONG_PRESS)
+
+    /** Muesca al pasar por una marca de la barra. */
+    fun mark() = perform(
+        if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK
+        else HapticFeedbackConstants.CLOCK_TICK,
+    )
+
     /** Pulso mínimo: al llegar al tope de un control. */
     fun limit() = perform(HapticFeedbackConstants.CLOCK_TICK)
 

@@ -11,7 +11,13 @@ import kotlinx.serialization.Serializable
 
 /** [reachable] de [total] respondieron; [on] de ellos quedaron encendidos. */
 @Serializable
-data class GroupState(val total: Int, val reachable: Int, val on: Int)
+data class GroupState(
+    val total: Int,
+    val reachable: Int,
+    val on: Int,
+    /** MAC de los encendidos, para el widget. */
+    val lit: List<String> = emptyList(),
+)
 
 /** Maneja todos los bombillos sin la interfaz: conecta, actúa y suelta. */
 class LightGroup(private val context: Context, private val bulbs: List<BulbConfig>) {
@@ -57,7 +63,12 @@ class LightGroup(private val context: Context, private val bulbs: List<BulbConfi
     }
 
     private fun summary(states: List<Boolean?>) =
-        GroupState(bulbs.size, states.count { it != null }, states.count { it == true })
+        GroupState(
+            bulbs.size,
+            states.count { it != null },
+            states.count { it == true },
+            bulbs.filterIndexed { i, _ -> states[i] == true }.map { it.mac },
+        )
 
     private suspend fun <T> attempt(action: suspend () -> T): T? = try {
         action()

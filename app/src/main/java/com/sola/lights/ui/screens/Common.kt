@@ -1,5 +1,14 @@
 package com.sola.lights.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -92,11 +101,28 @@ fun ambientAlpha(target: Float): Float =
 
 private const val AMBIENT_MS = 220
 
+/** Rebote elástico cada vez que [on] cambia; no al aparecer en pantalla. */
+@Composable
+fun Modifier.bounceOn(on: Boolean): Modifier {
+    val scale = remember { Animatable(1f) }
+    var last by remember { mutableStateOf(on) }
+    LaunchedEffect(on) {
+        if (on == last) return@LaunchedEffect
+        last = on
+        scale.snapTo(if (on) 0.7f else 0.85f)
+        scale.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow))
+    }
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }
+}
+
 /** El bombillo en un círculo; la insignia aparece solo si no está conectado. */
 @Composable
 fun BulbIcon(bulb: BulbUi, color: Color) {
     val (badge, text) = linkInfo(bulb)
-    Box(Modifier.size(54.dp)) {
+    Box(Modifier.size(54.dp).bounceOn(bulb.isOn)) {
         Box(
             Modifier.size(50.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,

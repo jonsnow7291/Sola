@@ -8,21 +8,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -41,6 +35,17 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.sola.lights.data.inOrder
+import com.sola.lights.data.moved
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -55,7 +60,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.sola.lights.data.Mode
 import com.sola.lights.transport.ConnectionState
@@ -122,6 +126,8 @@ fun HomeScreen(
     onConfig: () -> Unit,
     onApplyMode: (Mode) -> Unit,
     onEditMode: (String?) -> Unit,
+    onReorderBulbs: (List<String>) -> Unit,
+    onReorderModes: (List<String>) -> Unit,
     night: @Composable () -> Unit,
 ) {
     // La sugerencia cambia con la hora aunque no se toque nada.
@@ -134,14 +140,47 @@ fun HomeScreen(
     val suggested = suggestedModeId(hour, state.modes)
     val active = activeModeId(state.modes, state.bulbs.filter { it.isOn }.map { it.light }, state.lastMode)
     // Cada pestaña recuerda hasta dónde se había bajado.
-    val lists = HomeTab.entries.map { rememberLazyListState() }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        state = lists[tab.ordinal],
+    val grids = HomeTab.entries.map { rememberLazyGridState() }
+    val grid = grids[tab.ordinal]
+    val reorder = rememberReorder(grid)
+
+    // Mientras se arrastra, y hasta que quede guardado, manda el orden de la pantalla.
+    var order by remember { mutableStateOf<List<String>?>(null) }
+    val keys = state.bulbs.map { "bulb:${it.config.mac}" } + state.modes.map { "mode:${it.id}" }
+    val bulbs = order?.let { o -> state.bulbs.inOrder(o) { "bulb:${it.config.mac}" } } ?: state.bulbs
+    val modes = order?.let { o -> state.modes.inOrder(o) { "mode:${it.id}" } } ?: state.modes
+    LaunchedEffect(keys, reorder.dragging) {
+        if (reorder.dragging == null) order = null
+    }
+
+    LazyVerticalGrid(
+        GridCells.Fixed(2),
+        Modifier.fillMaxSize().reorderable(
+            reorder,
+            grid,
+            onMove = { key, over ->
+                val now = order ?: keys
+                order = now.moved(now.indexOf(key), now.indexOf(over) - now.indexOf(key))
+            },
+            onDrop = {
+                order?.let { saved ->
+                    if (tab == HomeTab.LIGHTS) {
+                        onReorderBulbs(saved.filter { it.startsWith("bulb:") }.map { it.removePrefix("bulb:") })
+                    } else {
+                        onReorderModes(saved.filter { it.startsWith("mode:") }.map { it.removePrefix("mode:") })
+                    }
+                }
+            },
+        ),
+        state = grid,
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item {
+        fun whole(key: String, content: @Composable () -> Unit) =
+            item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
+
+        whole("header") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Logo(56)
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
@@ -155,47 +194,40 @@ fun HomeScreen(
                 IconButton(onClick = onConfig) {
                     Icon(Icons.Rounded.Settings, contentDescription = "Configuración")
                 }
-                // El + crea lo que se esté viendo.
+                // El + crea lo que se esté viendo. Sin bombillos, el único camino está abajo.
                 val modes = tab == HomeTab.MODES
-                FilledTonalIconButton(onClick = { if (modes) onEditMode(null) else onAdd() }) {
-                    Icon(
-                        Icons.Rounded.Add,
-                        contentDescription = if (modes) "Nuevo modo" else "Agregar bombillo",
-                    )
+                if (state.bulbs.isNotEmpty()) {
+                    FilledTonalIconButton(onClick = { if (modes) onEditMode(null) else onAdd() }) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = if (modes) "Nuevo modo" else "Agregar bombillo",
+                        )
+                    }
                 }
             }
         }
         if (state.loaded && state.bulbs.isEmpty()) {
-            item { EmptyHome(onAdd) }
+            whole("empty") { EmptyHome(onAdd) }
         } else if (tab == HomeTab.MODES) {
-            item { night() }
-            modeCards(state.modes, active, suggested, onApplyMode, onEditMode)
+            whole("night") { night() }
+            modeCards(modes, active, suggested, reorder, onApplyMode, onEditMode)
         } else {
-            if (state.bulbs.size > 1) {
-                item { AllLights(state.bulbs, onOpen, onPower) }
+            whole("day") { DayBar(hour, state.modes) }
+            // Si ya está puesto no se sugiere: sería ruido.
+            state.modes.find { it.id == suggested && it.id != active }?.let { mode ->
+                whole("suggestion") { SuggestionCard(mode) { onApplyMode(mode) } }
             }
-            items(state.bulbs, key = { it.config.mac }) { bulb ->
-                BulbCard(bulb, onOpen = { onOpen(bulb.config.mac) }) { onPower(bulb.config.mac, it) }
+            if (state.bulbs.size > 1) {
+                whole("all") { AllLights(state.bulbs, onOpen, onPower) }
+            }
+            items(bulbs, key = { "bulb:${it.config.mac}" }, span = { GridItemSpan(maxLineSpan) }) { bulb ->
+                val key = "bulb:${bulb.config.mac}"
+                val placement = if (reorder.dragging == key) Modifier else Modifier.animateItem()
+                Box(placement.then(reorder.item(key))) {
+                    BulbCard(bulb, onOpen = { onOpen(bulb.config.mac) }) { onPower(bulb.config.mac, it) }
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun EmptyHome(onAdd: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(top = 80.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Logo(140)
-        Text("Aún no hay luces", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Enchufa un bombillo y agrégalo.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onAdd) { Text("Agregar bombillo") }
     }
 }
 
@@ -251,7 +283,7 @@ private fun BulbCard(bulb: BulbUi, onOpen: () -> Unit, onPower: (Boolean) -> Uni
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        BulbIcon(bulb, color)
+        Box(Modifier.halo(color, strength * 1.3f)) { BulbIcon(bulb, color) }
         Text(bulb.config.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Switch(
             checked = bulb.isOn,

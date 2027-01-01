@@ -53,6 +53,13 @@ El inicio tiene dos pestañas, **Luces** y **Modos**. Los modos son tarjetas: to
 crea, renombra y borra con él. Los iconos están en `design/icons` y se generan con
 `tools/mode_icons.py`.
 
+Mantén presionada una tarjeta de bombillo o de modo y arrástrala para ordenar
+(también hay flechas en **Configuración → Ordenar**). El widget
+ancho (4×1) muestra los bombillos en ese orden.
+
+En **Luces**, una barra muestra el momento del día con el color de la luz sugerida
+a cada hora. Cada modo se pinta con un degradado de la luz que pone.
+
 ## Copia de seguridad
 
 En **Configuración** (el engranaje del inicio), la copia de seguridad exporta o importa un JSON con bombillos,

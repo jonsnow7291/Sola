@@ -1,6 +1,8 @@
 package com.sola.lights.ui
 
 import android.app.Application
+import androidx.glance.appwidget.updateAll
+import com.sola.lights.quick.LightsWidget
 import android.os.Build
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,8 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,6 +89,8 @@ data class UiState(
     val offerModes: Boolean = false,
     val setup: SetupUi? = null,
     val scanning: Boolean = false,
+    /** El bombillo que está parpadeando para identificarlo. */
+    val identifying: String? = null,
     val found: List<FoundBulb> = emptyList(),
     val log: List<String> = emptyList(),
     /** Aviso breve para el usuario. */
@@ -100,6 +106,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Lo último que el bombillo confirmó: a esto se vuelve si una orden falla. */
     private val confirmed = mutableMapOf<String, Pair<Boolean, BulbState?>>()
     private var scanJob: Job? = null
+    private var identifyJob: Job? = null
     private var discoveryJob: Job? = null
     private var lastDiscovery = 0L
     private var keepAliveJob: Job? = null
@@ -146,7 +153,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Mientras la app está conectada, el widget y el botón rápido la siguen.
             state.map { s ->
                 val reachable = s.bulbs.count { it.connection == ConnectionState.CONNECTED }
-                GroupState(s.bulbs.size, reachable, s.bulbs.count { it.isOn })
+                val lit = s.bulbs.filter { it.isOn }.map { it.config.mac }
+                GroupState(s.bulbs.size, reachable, lit.size, lit)
             }
                 .filter { it.reachable > 0 }
                 .distinctUntilChanged()
@@ -453,6 +461,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         scanJob?.cancel()
     }
 
+    /** Hace parpadear un bombillo aún sin guardar y lo deja como estaba. */
+    fun identify(mac: String) {
+        if (identifyJob?.isActive == true) return
+        identifyJob = viewModelScope.launch {
+            _state.update { it.copy(identifying = mac) }
+            val ble = BleBulbTransport(getApplication(), mac, ::log)
+            try {
+                if (!ble.connect()) return@launch notify("No pude conectar; acércate un poco")
+                val wasOn = ble.queryState()?.isOn ?: true
+                try {
+                    repeat(BLINKS) {
+                        if (wasOn) ble.turnOff() else ble.turnOn()
+                        delay(BLINK_MS)
+                        if (wasOn) ble.turnOn() else ble.turnOff()
+                        delay(BLINK_MS)
+                    }
+                } finally {
+                    // Aunque se cancele a la mitad, queda como estaba.
+                    withContext(NonCancellable) {
+                        runCatching { if (wasOn) ble.turnOn() else ble.turnOff() }
+                    }
+                }
+            } catch (e: IOException) {
+                notify("No pude hacerlo parpadear")
+            } catch (e: SecurityException) {
+                notify("Falta el permiso de dispositivos cercanos")
+            } finally {
+                ble.disconnect()
+                _state.update { it.copy(identifying = null) }
+            }
+        }
+    }
+
+    /** El bombillo admite una sola conexión: se suelta antes de seguir. */
+    fun stopIdentify(then: () -> Unit = {}) {
+        viewModelScope.launch {
+            identifyJob?.cancelAndJoin()
+            then()
+        }
+    }
+
     /** Guarda un bombillo nuevo y busca si ya está en el Wi-Fi. */
     fun add(mac: String, name: String, onReady: () -> Unit) {
         viewModelScope.launch {
@@ -515,6 +564,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // --- orden
+
+    fun moveBulb(mac: String, delta: Int) {
+        viewModelScope.launch {
+            repository.moveBulb(mac, delta)
+            LightsWidget().updateAll(getApplication())
+        }
+    }
+
+    fun reorderBulbs(macs: List<String>) {
+        viewModelScope.launch {
+            repository.reorderBulbs(macs)
+            LightsWidget().updateAll(getApplication())
+        }
+    }
+
+    fun reorderModes(ids: List<String>) {
+        viewModelScope.launch { repository.reorderModes(ids) }
+    }
+
+    fun moveMode(id: String, delta: Int) {
+        viewModelScope.launch { repository.moveMode(id, delta) }
+    }
+
     // --- Wi-Fi del bombillo
 
     fun openSetup(mac: String) {
@@ -564,6 +637,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeSetup() {
+        identifyJob?.cancel()
         setupJob?.cancel()
         setupBle?.disconnect()
         setupBle = null
@@ -619,6 +693,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         const val KEEP_ALIVE_MS = 15_000L
         const val DISCOVERY_EVERY_MS = 60_000L
         const val SCAN_MS = 15_000L
+        const val BLINKS = 3
+        const val BLINK_MS = 450L
         const val MAX_BACKUP = 200_000
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
     }

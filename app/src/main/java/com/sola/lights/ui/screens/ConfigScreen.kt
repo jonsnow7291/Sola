@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -33,6 +34,7 @@ import com.sola.lights.scenes.AndroidModes
 fun ConfigScreen(
     offerModes: Boolean,
     onRestoreModes: () -> Unit,
+    onOrder: () -> Unit,
     onBack: () -> Unit,
     onModes: () -> Unit,
     onExport: (Uri) -> Unit,
@@ -58,6 +60,8 @@ fun ConfigScreen(
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopRow("Configuración", onBack)
+        Section("A tu manera")
+        Option(Icons.Rounded.SwapVert, "Ordenar", "Bombillos y modos; el widget sigue este orden", onOrder)
         Section("Modos")
         Option(Icons.Rounded.Restore, "Recuperar los de fábrica", "Vuelve a agregar los que hayas borrado", onRestoreModes)
         if (AndroidModes.supported) {

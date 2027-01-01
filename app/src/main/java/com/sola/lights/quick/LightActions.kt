@@ -44,7 +44,8 @@ object LightActions {
         }
         // Si nadie respondió se conserva cuántos estaban encendidos.
         val saved = if (state.reachable == 0) {
-            state.copy(on = repository.group.first()?.on ?: 0)
+            val last = repository.group.first()
+            state.copy(on = last?.on ?: 0, lit = last?.lit.orEmpty())
         } else {
             state
         }

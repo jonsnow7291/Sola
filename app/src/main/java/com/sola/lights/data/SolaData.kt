@@ -29,7 +29,7 @@ fun WakePlan.toData() = WakeData(time.hour, time.minute, weekdaysOnly)
 data class SolaData(
     /** 0 = sin inicializar: toca traer los datos del formato anterior. */
     val schema: Int = 0,
-    val bulbs: List<BulbConfig> = listOf(BulbConfig("08:65:F0:25:56:13", "Bombillo 1")),
+    val bulbs: List<BulbConfig> = emptyList(),
     val favorites: List<Tone> = DEFAULT_FAVORITES,
     /** Formato 1: escenas reemplazadas por nombre. Ahora van dentro de [modes]. */
     val scenes: Map<String, Tone> = emptyMap(),

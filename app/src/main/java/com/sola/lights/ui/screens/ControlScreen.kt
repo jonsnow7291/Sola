@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -155,7 +154,7 @@ fun ControlScreen(
                 )
                 FilledIconButton(
                     onClick = { haptics.toggle(!isOn); onPower(mac, !isOn) },
-                    modifier = Modifier.size(72.dp),
+                    modifier = Modifier.size(72.dp).bounceOn(isOn),
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = shown),
                 ) {
                     Icon(
@@ -188,21 +187,7 @@ fun ControlScreen(
                 Modifier.fillMaxWidth(0.75f).alpha(if (whiteMode) 0.55f else 1f),
             )
 
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Rounded.WbSunny, contentDescription = "Brillo")
-                Slider(
-                    level,
-                    {
-                        if (reachedEnd(level, it, 0.01f, 1f)) haptics.limit()
-                        level = it
-                        drag()
-                    },
-                    Modifier.weight(1f),
-                    onValueChangeFinished = ::drop,
-                    valueRange = 0.01f..1f,
-                )
-                Text("${(level * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
-            }
+            BrightnessSlider(level, onChange = { level = it; drag() }, onDone = ::drop)
 
             Favorites(state.favorites, onUse = { haptics.click(); onTone(mac, it, true) }, onRemoveFavorite, { haptics.pin(); onPinFavorite(it) }) {
                 haptics.pin()

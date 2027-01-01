@@ -1,21 +1,17 @@
 package com.sola.lights.ui.screens
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -28,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,36 +35,34 @@ import com.sola.lights.ui.theme.uiColor
 
 private val SHAPE = RoundedCornerShape(24.dp)
 
-/** Los modos en dos columnas, y al final la tarjeta para crear otro. */
-fun LazyListScope.modeCards(
+/** Los modos, cada uno en una celda, y al final la tarjeta para crear otro. */
+fun LazyGridScope.modeCards(
     modes: List<Mode>,
     active: String?,
     suggested: String?,
+    reorder: Reorder,
     onApply: (Mode) -> Unit,
     onEdit: (String?) -> Unit,
 ) {
-    // null es la tarjeta de "Nuevo modo".
-    val cells: List<Mode?> = if (modes.size < Mode.MAX) modes + null else modes
-    items(cells.chunked(2)) { pair ->
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            pair.forEach { mode ->
-                val modifier = Modifier.weight(1f).height(144.dp).clip(SHAPE)
-                if (mode == null) NewModeCard(modifier) { onEdit(null) }
-                else ModeCard(
-                    mode,
-                    active = mode.id == active,
-                    suggested = mode.id == suggested,
-                    modifier,
-                    onApply = { onApply(mode) },
-                    onEdit = { onEdit(mode.id) },
-                )
-            }
-            if (pair.size == 1) Spacer(Modifier.weight(1f))
-        }
+    val size = Modifier.fillMaxWidth().height(144.dp)
+    items(modes, key = { "mode:${it.id}" }) { mode ->
+        val key = "mode:${mode.id}"
+        // La que se arrastra no se anima: sigue al dedo.
+        val placement = if (reorder.dragging == key) Modifier else Modifier.animateItem()
+        ModeCard(
+            mode,
+            active = mode.id == active,
+            suggested = mode.id == suggested,
+            placement.then(reorder.item(key)).then(size).clip(SHAPE),
+            onApply = { onApply(mode) },
+            onEdit = { onEdit(mode.id) },
+        )
+    }
+    if (modes.size < Mode.MAX) {
+        item(key = "new") { NewModeCard(size.clip(SHAPE)) { onEdit(null) } }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ModeCard(
     mode: Mode,
@@ -86,14 +79,14 @@ private fun ModeCard(
     Box(
         modifier
             .background(surface)
-            .background(Brush.linearGradient(listOf(color.copy(alpha = 0.30f), surface.copy(alpha = 0f))))
+            .background(swatch(light))
             // El marco fuerte sigue al modo en el que están las luces.
             .border(
                 if (active) 3.dp else 1.dp,
                 if (active) color else color.copy(alpha = 0.25f),
                 SHAPE,
             )
-            .combinedClickable(onClick = { haptics.click(); onApply() }, onLongClick = onEdit),
+            .clickable { haptics.click(); onApply() },
     ) {
         // Imagen grande de fondo, del color de la luz.
         Icon(

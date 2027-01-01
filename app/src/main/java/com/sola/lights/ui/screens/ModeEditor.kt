@@ -10,12 +10,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
@@ -118,18 +116,7 @@ fun ModeEditor(
                 onDone = {},
                 Modifier.fillMaxWidth(0.7f).alpha(if (whiteMode) 0.55f else 1f),
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(Icons.Rounded.WbSunny, contentDescription = "Brillo")
-                Slider(level, {
-                    if (reachedEnd(level, it, 0.01f, 1f)) haptics.limit()
-                    level = it
-                    lightChanged = true
-                }, Modifier.weight(1f), valueRange = 0.01f..1f)
-                Text("${(level * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
-            }
+            BrightnessSlider(level, onChange = { level = it; lightChanged = true }, onDone = {})
             OutlinedButton(onClick = { onTry(current()) }, Modifier.fillMaxWidth()) {
                 Text("Probar en las luces")
             }

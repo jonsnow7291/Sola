@@ -58,6 +58,20 @@ class BulbRepository(private val context: Context) {
 
     suspend fun saveWake(plan: WakePlan?) = edit { it.copy(wake = plan?.toData()) }
 
+    suspend fun moveBulb(mac: String, delta: Int) = update { list ->
+        list.moved(list.indexOfFirst { it.mac == mac }, delta)
+    }
+
+    suspend fun moveMode(id: String, delta: Int) = edit { data ->
+        data.copy(modes = data.modes.moved(data.modes.indexOfFirst { it.id == id }, delta))
+    }
+
+    suspend fun reorderBulbs(macs: List<String>) = update { list -> list.inOrder(macs) { it.mac } }
+
+    suspend fun reorderModes(ids: List<String>) = edit { data ->
+        data.copy(modes = data.modes.inOrder(ids) { it.id })
+    }
+
     suspend fun add(mac: String) = update { list ->
         if (list.any { it.mac == mac }) list
         else list + BulbConfig(mac, "Bombillo ${list.size + 1}")
